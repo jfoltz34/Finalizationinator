@@ -2,8 +2,8 @@
 
 > Found via the directory at https://mcp-api.netlify.app/ (on 2026-12-11 that page listed only the eCFR API of these four).
 > **Verification status:** the DataWeb guide and the openFDA authentication page were read on 2026-12-11.
-> The eCFR and HTS pages could not be read from this research environment, so their sections are from
-> prior knowledge and are marked **[verify]**. Check each endpoint with one real request before coding against it.
+> The eCFR API page was read on 2026-12-11. The HTS page could not be read, so that section is from
+> prior knowledge and is marked **[verify]**. Check each endpoint with one real request before coding against it.
 
 ## Summary — the "no keys needed" assumption is only partly true
 
@@ -18,15 +18,21 @@
 
 None of these APIs know anything about **European or Asian Ministry of Health rules**. Those come from the curated rule packs in [01](01-regulations-supplement-export.md).
 
-## eCFR API — https://www.ecfr.gov/developers/documentation/api/v1 [verify]
-Base: `https://www.ecfr.gov`
-- `GET /api/versioner/v1/titles.json`: titles and the `up_to_date_as_of` date for each. Use that date in the calls below (dates after it fail).
-- `GET /api/versioner/v1/structure/{date}/title-21.json`: table of contents.
-- `GET /api/versioner/v1/full/{date}/title-21.xml?part=111`: full text (XML) of 21 CFR part 111. Also `&section=101.36`.
-- `GET /api/versioner/v1/versions/title-21.json?part=111`: change history (for "what changed" alerts).
-- `GET /api/search/v1/results?query=dietary%20supplement&hierarchy[title]=21`: full-text search.
+## eCFR API — https://www.ecfr.gov/developers/documentation/api/v1 (endpoint list verified 2026-12-11)
+Base: `https://www.ecfr.gov`. No key. OpenAPI spec: `/developers/documentation/api/v1.json`.
 
-Parts the app needs: 21 CFR 1 (subpart H registration), 101 (101.36, 101.93), 111, 117, 190.
+Versioner service (content and structure):
+- `GET /api/versioner/v1/titles.json`: summary of each title, including its latest issue date. Use that date in the calls below; later dates fail.
+- `GET /api/versioner/v1/structure/{date}/title-21.json`: table of contents.
+- `GET /api/versioner/v1/full/{date}/title-21.xml?part=111`: source XML for a title or a subset (e.g. `&section=101.36`). **The request must send an `Accept-Encoding` that allows compression** (e.g. `gzip`).
+- `GET /api/versioner/v1/versions/title-21.json?part=111`: all sections/appendices with their versions (drives "what changed" alerts).
+- `GET /api/versioner/v1/ancestry/{date}/title-21.json?section=111.70`: breadcrumb from a node up to the title.
+
+Search service: `GET /api/search/v1/results?query=dietary%20supplement` (plus `/count`, `/summary`, `/counts/daily|titles|hierarchy`, `/suggestions`). Filter parameters such as `hierarchy[title]=21` and `agency_slugs[]` **[verify names in v1.json]**.
+
+Admin service: `GET /api/admin/v1/agencies.json`, `GET /api/admin/v1/corrections/title/21.json`.
+
+Point-in-time coverage starts 2017-01-03. Parts the app needs: 21 CFR 1 (subpart H registration), 101 (101.36, 101.93), 111, 117, 190.
 
 ## openFDA — https://open.fda.gov/apis/ (authentication page verified)
 Base: `https://api.fda.gov`. Key goes in the `api_key` query parameter, placed before other parameters.

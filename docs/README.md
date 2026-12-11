@@ -27,8 +27,8 @@ These docs are context for the expert agents that will build and run the app. Co
 7. **Long jobs:** a sync function creates the job, a `-background` function (15 min) runs the tool loop and writes progress to Netlify Blobs, the UI polls. Checkpoint and re-invoke before the time limit.
 
 ## Verification status (read this)
-Read from official sources on 2026-12-11: the **USITC DataWeb API guide**, the **openFDA authentication page**, and the **Claude API docs** (Messages, models, tool use, streaming, rate limits, errors).
-**Not** readable from the research environment (network policy): MDN, Netlify docs, GitHub docs, the eCFR API docs, the HTS API docs, and foreign regulators' sites. Those sections come from prior knowledge, and figures that are likely to have changed are marked **[verify]**. Before building on a **[verify]** item, check it against the linked official page.
+Read from official sources on 2026-12-11: the **USITC DataWeb API guide**, the **openFDA authentication page**, the **eCFR API endpoint list**, and the **Claude API docs** (Messages, models, tool use, streaming, rate limits, errors).
+**Not** readable from the research environment (network policy): MDN, Netlify docs, GitHub docs, the HTS API docs, and foreign regulators' sites. Those sections come from prior knowledge, and figures that are likely to have changed are marked **[verify]**. Before building on a **[verify]** item, check it against the linked official page.
 
 Regulatory content is a research summary, **not legal advice**. Every requirement shown to users must link its source and be confirmed by the QA/regulatory owner.
 
