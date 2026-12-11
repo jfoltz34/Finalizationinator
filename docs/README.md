@@ -16,6 +16,7 @@ These docs are context for the expert agents that will build and run the app. Co
 | 08 | Long agent jobs within Netlify time limits (background functions + Blobs + polling) | [08-long-running-agent-jobs.md](08-long-running-agent-jobs.md) |
 | 09 | GitHub REST: committing approved changes with a fine-grained PAT | [09-github-commits.md](09-github-commits.md) |
 | 10 | Testing and accessibility (WCAG 2.2 AA) | [10-testing-and-accessibility.md](10-testing-and-accessibility.md) |
+| — | Expert roster: the agent team, one-line jobs, shared skills | [expert-roster.md](expert-roster.md) |
 
 ## Key findings and decisions
 1. **Not all APIs are key-free.** USITC **DataWeb requires an account and an API token that expires every 6 months**. **openFDA** works without a key but is capped at **1,000 requests/day per IP**. Netlify Functions share IPs, so get a free key. eCFR and HTS need no key.
