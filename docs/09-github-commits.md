@@ -20,7 +20,7 @@ User-Agent: export-qa-console
 - Delete: `DELETE /repos/{owner}/{repo}/contents/{path}` with `message`, `sha`, `branch`.
 - Downside: **one commit per file**, and calls to it must not run in parallel. Several files mean several commits and several deploys.
 
-## Option B: many files → one atomic commit (Git Database API, recommended)
+## Option B: many files → one atomic commit (Git Database API) — **chosen ([ADR-001](decisions.md))**
 1. `GET /repos/{o}/{r}/git/ref/heads/main` → `object.sha` = **HEAD** (compare with the proposal's `baseCommit`).
 2. `GET /repos/{o}/{r}/git/commits/{HEAD}` → `tree.sha` = **baseTree**.
 3. `POST /repos/{o}/{r}/git/trees`
@@ -37,7 +37,7 @@ User-Agent: export-qa-console
 
 One commit means one Netlify deploy.
 
-## Option C: PR flow (pairs with Deploy Previews)
+## Option C: PR flow (pairs with Deploy Previews) — **not used ([ADR-001](decisions.md))**
 `POST /git/refs` `{ref: "refs/heads/agent/prp_…", sha: HEAD}` → steps 3–4 with that branch → `PATCH` the branch ref → `POST /repos/{o}/{r}/pulls` `{title, head: "agent/prp_…", base: "main", body}` → after the second approval `PUT /repos/{o}/{r}/pulls/{n}/merge` `{merge_method: "squash", sha: <head sha>}`. Needs **Pull requests: write**.
 
 ## Fine-grained PAT setup (owner does this once)
@@ -45,7 +45,7 @@ GitHub → Settings → Developer settings → Personal access tokens → **Fine
 - **Resource owner:** the account that owns the repo.
 - **Expiration:** 90 days or less (max allowed is about a year; organizations may enforce shorter or require approval).
 - **Repository access:** *Only select repositories* → `Finalizationinator`.
-- **Permissions → Repository:** `Contents: Read and write` (Metadata: Read-only is added automatically). `Pull requests: Read and write` only for Option C.
+- **Permissions → Repository:** `Contents: Read and write` (Metadata: Read-only is added automatically). Nothing else (no Pull requests permission: [ADR-001](decisions.md), [ADR-003](decisions.md)).
 - Copy once → Netlify env var `GITHUB_TOKEN`, Functions scope, marked secret. Never paste it into chat, code, or the browser.
 
 ## Rate limits and errors

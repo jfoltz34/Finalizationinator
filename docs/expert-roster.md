@@ -2,7 +2,7 @@
 
 **The app:** an installable PWA on Netlify for the QA department of a dietary-supplement manufacturer in Tampa, FL. It compiles export documentation and Ministry of Health requirements for Europe and Asia. It is a static front end plus Netlify Functions, which make the Claude and GitHub calls. There are no other servers. It also includes an **Agent Console** where these agents can be chatted with and can propose changes that are committed only after human approval (see [06](06-agent-console.md), [07](07-agent-console-security.md)).
 
-Each agent below becomes one file, `.claude/agents/<name>.md`, with `name`, `description`, `model`, `personality` and a system prompt (format in [06 §1](06-agent-console.md)). The model shown is a starting suggestion: `opus` for judgment-heavy roles, `sonnet` for building roles.
+Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill is `.claude/skills/<skill-id>/SKILL.md` (§4), with `name`, `description`, `model`, `personality` and a system prompt (format in [06 §1](06-agent-console.md)). The model shown is a starting suggestion: `opus` for judgment-heavy roles, `sonnet` for building roles.
 
 ## 1. The team (15 agents)
 
@@ -40,6 +40,7 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 ### 2.1 Leadership and agent operations
 | Skill | What it covers | Agents |
 |-------|----------------|--------|
+| Hand-off protocol | Standard brief and hand-off block; all hand-offs go through the orchestrator | all agents |
 | Task decomposition & delegation | Turning goals into tasks with owners, inputs, done-criteria; sequencing dependencies | ORC, ARC |
 | Agent definition authoring | `.claude/agents/*.md` front matter, system prompts, personas, tool lists, model choice | META, ORC |
 | Agent evaluation | Eval sets, before/after comparison, catching regressions in agent behaviour | META, QA |
@@ -130,3 +131,58 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 | Agent definitions | META | ORC, SEC (tool access) |
 | Tests & release | QA | ORC, NET |
 | Team coordination | ORC | the human project lead |
+
+## 4. Skill IDs (as built in `.claude/skills/`)
+Each skill in §2 is a project skill with this ID. Agents preload theirs through the `skills:` field. This table is the source of truth; `meta-agent` keeps it, the agent files and the skill folders in sync.
+
+| Skill ID | Agents |
+|----------|--------|
+| `handoff-protocol` | all agents |
+| `technical-writing-adr` | all agents |
+| `task-decomposition` | ORC, ARC |
+| `agent-authoring` | META, ORC |
+| `agent-evaluation` | META, QA |
+| `prompt-engineering` | META, ACE, SEC, REG |
+| `change-review-approval` | ORC, ACE, SEC, ARC |
+| `serverless-architecture` | ARC, NET, ACE |
+| `netlify-functions` | NET, ACE, API, ARC |
+| `netlify-blobs` | NET, ACE, API |
+| `netlify-config-deploys` | NET, PWA, SEC |
+| `data-modeling-json-schema` | ARC, REG, API, ACE |
+| `long-running-jobs` | ACE, ARC, NET |
+| `regulatory-data-apis` | API, REG |
+| `http-integration-patterns` | API, ACE, NET |
+| `claude-api` | ACE, META, ARC |
+| `github-rest-commits` | ACE, SEC, NET |
+| `threat-modeling` | SEC, ARC |
+| `auth-sessions` | SEC, ACE |
+| `secrets-management` | SEC, NET, ACE |
+| `least-privilege-tokens` | SEC, ACE, NET |
+| `path-allowlist-validation` | SEC, ACE, QA |
+| `rate-limiting-cost-control` | SEC, ACE, NET |
+| `web-security-headers` | SEC, NET, PWA, FE |
+| `pwa-manifest-install` | PWA, WREN, AUX |
+| `service-worker-offline` | PWA, FE, SEC |
+| `mobile-platform-quirks` | PWA, WREN, AUX, FE |
+| `native-wrapper-judgment` | PWA, ARC |
+| `frontend-engineering` | FE, ACE, PWA |
+| `document-generation` | FE, REG, API |
+| `web-performance` | FE, PWA, QA |
+| `apple-hig` | WREN, SABLE |
+| `liquid-glass-web` | SABLE, FE |
+| `material-design-3` | AUX, AUI |
+| `interaction-design` | WREN, AUX, ACE |
+| `design-tokens-visual` | SABLE, AUI, FE |
+| `cross-platform-design` | SABLE, WREN, AUI, AUX, FE, ARC |
+| `accessibility-wcag` | WREN, AUX, SABLE, AUI, FE, QA |
+| `ux-microcopy` | WREN, AUX, REG |
+| `test-automation` | QA, API, ACE, FE |
+| `e2e-device-testing` | QA, PWA |
+| `accessibility-testing` | QA, WREN, AUX |
+| `security-testing` | QA, SEC |
+| `release-signoff` | QA, NET, ORC |
+| `us-supplement-regulation` | REG, API |
+| `eu-supplement-law` | REG |
+| `asia-supplement-regulators` | REG |
+| `dosage-form-compliance` | REG, QA, WREN, AUX |
+| `tariff-export-documents` | REG, API |

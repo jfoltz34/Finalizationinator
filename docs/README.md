@@ -16,6 +16,7 @@ These docs are context for the expert agents that will build and run the app. Co
 | 08 | Long agent jobs within Netlify time limits (background functions + Blobs + polling) | [08-long-running-agent-jobs.md](08-long-running-agent-jobs.md) |
 | 09 | GitHub REST: committing approved changes with a fine-grained PAT | [09-github-commits.md](09-github-commits.md) |
 | 10 | Testing and accessibility (WCAG 2.2 AA) | [10-testing-and-accessibility.md](10-testing-and-accessibility.md) |
+| — | Decisions (ADR log): straight-to-main approvals, Netlify Free plan, fine-grained PAT | [decisions.md](decisions.md) |
 | — | Expert roster: the agent team, one-line jobs, shared skills | [expert-roster.md](expert-roster.md) |
 
 ## Key findings and decisions
@@ -25,7 +26,8 @@ These docs are context for the expert agents that will build and run the app. Co
 4. **A PWA is enough**; Capacitor only if app-store presence or native APIs become requirements. iOS has no install prompt, so show "Share → Add to Home Screen" help.
 5. **Claude and GitHub are called only from Netlify Functions**; secrets only in env vars (Functions scope); console behind a password gate with signed HttpOnly cookies.
 6. **Agents propose, humans approve.** The server re-checks a path allow-list (deny `.github/`, `.claude/`, `netlify/`, `netlify.toml`, `package.json`, `public/sw.js`) at approve time, then makes **one atomic fast-forward commit** to `main`, which triggers the Netlify redeploy.
-7. **Long jobs:** a sync function creates the job, a `-background` function (15 min) runs the tool loop and writes progress to Netlify Blobs, the UI polls. Checkpoint and re-invoke before the time limit.
+7. **Decided (see [decisions.md](decisions.md)):** Approve commits straight to `main`; Netlify **Free** plan, so long jobs use a browser-driven step loop by default; GitHub via a **fine-grained PAT** (Contents read/write on this repo only).
+8. **Long jobs (if background functions are available):** a sync function creates the job, a `-background` function (15 min) runs the tool loop and writes progress to Netlify Blobs, the UI polls. Checkpoint and re-invoke before the time limit.
 
 ## Verification status (read this)
 Read from official sources on 2026-12-11: the **USITC DataWeb API guide**, the **openFDA authentication page**, the **eCFR API endpoint list**, and the **Claude API docs** (Messages, models, tool use, streaming, rate limits, errors).

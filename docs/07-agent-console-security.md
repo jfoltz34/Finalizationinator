@@ -8,7 +8,7 @@ Threat model: the site is public on the internet; the console can spend money (C
 - **Every** `/api/agents/*`, `/api/jobs/*`, `/api/proposals/*`, `/api/audit` function verifies the cookie first (a shared `requireSession(req)` helper). The static console page itself holds no secrets, so gating the API is what matters.
 - Login rate limit: 5 attempts / 15 min per IP, then 15 min lockout (counter in Blobs `ratelimit`, strong consistency). Log failures to `audit`.
 - Accessibility rule (WCAG 2.2, 3.3.8): allow paste and password managers; `autocomplete="current-password"`.
-- Optional extra layer: Netlify's site-wide password / basic-auth protection on paid plans **[verify plan]**. Netlify Identity is deprecated; don't build on it.
+- Netlify's site-wide password protection is a paid feature; on the Free plan ([ADR-002](decisions.md)) this gate is the only one. Netlify Identity is deprecated; don't build on it.
 - Rotate: change `APP_PASSWORD_HASH` or `SESSION_SECRET` in Netlify, then redeploy. Rotating `SESSION_SECRET` logs everyone out.
 
 ## 2. CSRF and origin
@@ -17,10 +17,10 @@ Threat model: the site is public on the internet; the console can spend money (C
 
 ## 3. Fine-grained GitHub token (least privilege)
 - **Fine-grained personal access token**, resource owner = the repo owner, **Repository access: Only select repositories → `jfoltz34/Finalizationinator`**.
-- Repository permissions: **Contents: Read and write** (Metadata: read is automatic). Add **Pull requests: Read and write** only if using the PR flow. Nothing else: no Actions, no Workflows, no Administration, no Secrets.
+- Repository permissions: **Contents: Read and write** (Metadata: read is automatic). Nothing else ([ADR-003](decisions.md)): no Actions, no Workflows, no Administration, no Secrets.
 - **Expiration** ≤ 90 days, with a calendar reminder. Store as `GITHUB_TOKEN` (Functions scope, secret). Use a **different token, or none, for Deploy Previews**.
-- Better long-term option: a **GitHub App** installed only on this repo, with contents:write. It issues short-lived (1 h) installation tokens, has its own identity in commits, and isn't tied to a person.
-- Branch protection on `main`: if it requires PRs, use the PR flow. A rule blocking force-pushes is always good (our code never force-pushes).
+- **Decided: fine-grained PAT** ([ADR-003](decisions.md)). Upgrade path if needed later: a **GitHub App** installed only on this repo, with contents:write. It issues short-lived (1 h) installation tokens, has its own identity in commits, and isn't tied to a person.
+- Branch protection on `main`: Approve pushes straight to `main` ([ADR-001](decisions.md)), so **don't require pull requests**; do block force pushes and deletion (our code never force-pushes).
 
 ## 4. Path allow-list (enforced server-side at proposal **and** at approve time)
 ```js

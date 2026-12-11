@@ -1,0 +1,21 @@
+---
+name: netlify-functions
+description: Write Netlify Functions in TypeScript with Web Request/Response, streaming and config.path routing. Use when creating or changing anything under netlify/functions.
+---
+# Netlify Functions
+
+```ts
+import type { Context, Config } from "@netlify/functions";
+export default async (req: Request, context: Context) => {
+  const key = Netlify.env.get("ANTHROPIC_API_KEY");   // server-side only
+  return Response.json({ ok: true });
+};
+export const config: Config = { path: "/api/example" };
+```
+- One endpoint per file in `netlify/functions/*.mts`. Shared helpers in `netlify/functions/_lib/` (auth, rate limit, errors).
+- Start every gated handler with `requireSession(req)` and, for POST, the Origin + JSON content-type check.
+- Streaming: return a `ReadableStream` body. It still counts against the function's execution limit.
+- Upstream calls: `AbortSignal.timeout(8000)`; map failures to 502 with a generic message plus request id. Never return stack traces or env values.
+- Limits **[verify on docs.netlify.com]**: short synchronous execution limit (historically 10 s default, 26 s max), ~6 MB payloads. Background functions (`-background` suffix, 15 min) may not exist on the Free plan ([ADR-002](../../../docs/decisions.md)).
+- Files read at runtime (rule packs, generated agents.json) must be in `included_files` in `netlify.toml` or imported.
+- Test locally with `netlify dev`.

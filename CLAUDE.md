@@ -1,0 +1,48 @@
+# CLAUDE.md: Supplement Export QA PWA
+
+An installable PWA on **Netlify** for the QA department of a dietary-supplement manufacturer in Tampa, FL. It compiles export documentation and Ministry of Health / regulator requirements for gummies, capsules and softgels going to Europe and Asia. Architecture: **static front end + Netlify Functions** (which make the Claude and GitHub calls) + Netlify Blobs. **No other servers.** It also hosts an **Agent Console** where the agents below can be chatted with and can propose changes that are committed only after a human clicks Approve.
+
+Start with `docs/README.md` (research index) and `docs/decisions.md` (binding decisions).
+
+## Binding decisions (docs/decisions.md)
+- **ADR-001:** Console Approve commits **straight to `main`**, which deploys production. No PR stage.
+- **ADR-002:** **Netlify Free plan**. Long agent jobs use the browser-driven step loop; no reliance on paid features.
+- **ADR-003:** GitHub access via a **fine-grained personal access token**: Contents read/write on this repo only, ≤ 90-day expiry.
+
+## The team
+Defined in `.claude/agents/` (one file per agent) with their playbooks in `.claude/skills/<skill>/SKILL.md`. Each agent's `skills:` field preloads its skills. Roster, one-line jobs and the skill-sharing map: `docs/expert-roster.md`.
+
+| Agent | Role |
+|-------|------|
+| `orchestrator` | Runs the team, dispatches experts, routes hand-offs, brings changes to the lead |
+| `meta-agent` | Builds and improves agents and skills |
+| `software-architect` | Architecture, data model, ADRs |
+| `api-integration-expert` | eCFR, openFDA, USITC DataWeb, HTS proxies |
+| `pwa-mobile-expert` | Installability, service worker, offline, mobile quirks |
+| `security-expert` | Threat model and mandatory security review |
+| `agent-console-engineer` | Console back end: Claude API, step-loop jobs, proposals, Approve → GitHub commit |
+| `ui-designer-apple-liquid-glass` (**Sable**) | Apple Liquid Glass visual design |
+| `ux-designer-apple-hig` (**Wren**) | Apple HIG flows and interaction |
+| `ui-designer-android-material` | Material 3 visual design |
+| `ux-designer-android-material` | Android flows and interaction |
+| `qa-engineer` | Tests, accessibility and security testing, release sign-off |
+| `netlify-engineer` | Netlify config, env vars, Blobs, deploys, rollback |
+| `regulatory-affairs-specialist` | Country rule packs and export document packs |
+| `frontend-engineer` | Builds the platform-adaptive front end and document output |
+
+## How the team works
+1. **The orchestrator runs the team.** For any multi-step goal, start it as the session agent so it can dispatch experts:
+   ```bash
+   claude --agent orchestrator
+   ```
+   (Background subagents can't spawn subagents, so the orchestrator must be the main session agent. If a session isn't running as the orchestrator, the main session follows the same rules itself: plan waves, dispatch experts, route hand-offs.)
+2. **Experts run in parallel.** The orchestrator splits work into waves of independent tasks and launches all experts in a wave at once (one Agent call per expert, in the same message). It only runs tasks one after another when one needs another's output or both would edit the same file.
+3. **Agents hand work to each other only through the orchestrator.** Experts can't spawn agents (`disallowedTools: Agent`). When an expert finds work for someone else, it lists it under `NEEDS` in its hand-off block (skill `handoff-protocol`), and the orchestrator routes it with the needed context.
+4. **Reviews:** `security-expert` reviews anything touching auth, secrets, the GitHub token, the path allow-list, CSP, the service worker or the Agent Console. `qa-engineer` signs off releases. The project lead approves what ships.
+
+## Rules for everyone
+- Never put secrets in the repo, docs, commits, logs or chat. Secrets live only in Netlify env vars (Functions scope).
+- Claude and GitHub are called only from Netlify Functions, never from the browser.
+- Regulatory content is research, not legal advice: every requirement carries a source and a `last_verified` date and is signed off by the human QA lead. Mark unconfirmed facts **[verify]**.
+- Agents propose; humans approve. The Console path allow-list is enforced in code (`docs/07-agent-console-security.md`). Changes to `.claude/**`, `netlify/**`, `netlify.toml`, `.github/**`, `package.json` and `public/sw.js` are made only in reviewed sessions, never through Console Approve.
+- When agents, skills or the roster change, `meta-agent` keeps `docs/expert-roster.md`, the `skills:` lists and `.claude/skills/` in sync.

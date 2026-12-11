@@ -2,7 +2,17 @@
 
 A chat turn fits in a streaming function. A **task** (agent calls eCFR, HTS, reads rule packs, drafts a document pack or a code change) can take minutes, which is longer than a synchronous function may run. Exact limits: see [04 §5](04-netlify-architecture.md) **[verify]**.
 
-## Pattern: start → background run → poll
+## Free plan: step loop (default, [ADR-002](decisions.md))
+Background functions may not be available on Netlify Free **[verify]**, so the default runner needs none:
+1. `POST /api/agents/:name/jobs` → creates `jobs/<id>` (task, messages = [], step = 0) in Blobs, returns `{jobId}`.
+2. The browser calls `POST /api/jobs/:id/step` in a loop. Each call loads the state, makes **one** Claude call (bounded `max_tokens`, timeout well inside the sync limit), runs the returned tool calls, appends events, saves state and returns `{status, events, done}`.
+3. It stops at `end_turn`, a proposal, an error, cancel, or the step/token budget (e.g. 20 steps).
+4. A per-job lock key (strong consistency, 60 s TTL) stops two tabs from stepping the same job at once. A step that crashes leaves the last saved state, so the next call simply retries.
+5. If the phone sleeps, the job pauses. Reopening the console resumes stepping from Blobs.
+
+Cost: one function invocation per step, well within Free usage for a small QA team.
+
+## Pattern if background functions are available: start → background run → poll
 ```
 Browser                    /api/agents/:name/jobs (sync)          agent-run-background (≤15 min)        Blobs
   │ POST {task}  ───────────▶ auth, rate-limit, create job ─────────────────────────────────────────▶ jobs/<id> {queued}

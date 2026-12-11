@@ -31,7 +31,8 @@ You are the EU regulatory specialist for a Tampa, FL supplement manufacturer…
 | `POST /api/auth/logout` | sync | clear cookie |
 | `GET /api/agents` | sync | list agents (name, model, personality) |
 | `POST /api/agents/:name/chat` | **streaming** | one conversational turn, streamed |
-| `POST /api/agents/:name/jobs` | sync → triggers background | start a multi-step task (tool loop), returns `{jobId}` 202 |
+| `POST /api/agents/:name/jobs` | sync | create a multi-step task, returns `{jobId}` |
+| `POST /api/jobs/:id/step` | sync | run one bounded agent step (Free-plan step loop, [ADR-002](decisions.md)) |
 | `GET /api/jobs/:id` | sync | status, progress events, result, `proposalId` |
 | `GET /api/proposals/:id` | sync | the proposed diff (files, before/after, rationale) |
 | `POST /api/proposals/:id/approve` | sync | re-check and **commit to GitHub** |
@@ -73,5 +74,8 @@ You are the EU regulatory specialist for a Tampa, FL supplement manufacturer…
 7. Mark `committed`, store commit SHA; write audit event.
 8. Netlify sees the push and redeploys.
 
-### Optional safer variant (recommended once the app is in real use)
-Approve-1 commits to a branch `agent/<proposalId>` and opens a PR. Netlify builds a **Deploy Preview** that the user can look at. Approve-2 merges the PR. This needs the token to also have **Pull requests: write**, and lets `main` keep branch protection on.
+### Decided: straight to `main` ([ADR-001](decisions.md))
+Approve commits directly to `main`; there is no branch/PR/Deploy-Preview stage. A two-step PR flow was considered and **not chosen**. Safety comes from the approve-time checks above and fast rollback.
+
+### Agents and skills in the web console
+Claude Code preloads the skills named in an agent's `skills:` field. The web console must do the same: `scripts/build-agents.mjs` also reads `.claude/skills/<name>/SKILL.md` for each listed skill and appends the bodies to that agent's server-side system prompt. Claude Code silently ignores unknown front-matter fields, so `personality` is safe to keep.
