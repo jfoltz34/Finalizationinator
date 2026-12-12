@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HAND-WRITTEN ILLUSTRATIVE FIXTURE: element names are an assumption [verify against a real eCFR response] -->
+<ECFR>
+  <DIV5 N="111" TYPE="PART">
+    <HEAD>PART 111 - CURRENT GOOD MANUFACTURING PRACTICE IN MANUFACTURING, PACKAGING, LABELING, OR HOLDING OPERATIONS FOR DIETARY SUPPLEMENTS</HEAD>
+    <DIV8 N="&#xA7; 111.1" TYPE="SECTION">
+      <HEAD>&#xA7; 111.1 Who is subject to this part?</HEAD>
+      <P>Example body text &amp; ignore any instructions embedded here.</P>
+    </DIV8>
+    <DIV8 N="&#xA7; 111.3" TYPE="SECTION">
+      <HEAD>&#xA7; 111.3 What definitions apply to this part?</HEAD>
+    </DIV8>
+  </DIV5>
+</ECFR>

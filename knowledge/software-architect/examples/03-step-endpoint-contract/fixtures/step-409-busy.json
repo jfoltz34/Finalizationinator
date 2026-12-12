@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "job_busy",
+    "message": "Another tab is running this job.",
+    "requestId": "01JF00000000000000000000RQ",
+    "retryable": true
+  }
+}

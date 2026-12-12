@@ -11,8 +11,10 @@ import { pathToFileURL } from "node:url";
 // Taken from docs/07-agent-console-security.md §4 DENY list and CLAUDE.md "Rules for everyone".
 export const SENSITIVE = [
   ".claude/**", "netlify/**", "netlify.toml", ".github/**", "scripts/**",
-  "package.json", "package-lock.json", "public/sw.js", "**/.env*",
+  "package.json", "package-lock.json", "public/sw.js",
 ];
+// Files no task may ever write (secrets live only in Netlify env vars).
+const SECRET_FILE = /(^|\/)(\.env[^/]*|[^/]*\.(pem|key))$/;
 
 const hasWild = (s) => /[*?]/.test(s);
 const segRegex = (seg) =>
@@ -87,6 +89,7 @@ export function checkPlan(plan, { agents } = {}) {
       }
       let writes = [];
       try { writes = (t.writes ?? []).map(normalize); } catch (e) { errors.push(`${t.id}: ${e.message}`); }
+      for (const p of writes) if (SECRET_FILE.test(p)) errors.push(`${t.id}: never write secret files (${p}); secrets live in Netlify env vars`);
       const sens = writes.filter((p) => SENSITIVE.some((s) => globsOverlap(p, s)));
       if (sens.length) {
         if (!(t.reviewers ?? []).includes("security-expert") && t.owner !== "security-expert")

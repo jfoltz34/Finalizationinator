@@ -7,7 +7,8 @@ description: Enforce which repository paths agents may change and validate propo
 ```js
 const ALLOW = ["data/rules/**", "src/**", "public/**", "docs/**", "tests/**"];
 const DENY  = [".github/**", ".claude/**", "netlify.toml", "netlify/**", "scripts/**",
-               "package.json", "package-lock.json", "**/.env*", "**/*.pem", "**/*.key", "public/sw.js"];
+               "package.json", "package-lock.json", "**/package.json", "**/.env*", "**/*.pem", "**/*.key",
+               "public/sw.js", "public/_headers", "public/_redirects", "**/.git", "**/.git/**"];
 ```
 - Enforce at proposal time **and again at approve time** (server-side; never trust the client or the model).
 - Normalize before matching: reject absolute paths, `..`, `\`, `//`, NUL, percent-encoded separators, leading `-`, anything outside `^[A-Za-z0-9._/-]+$`, and symlink modes.

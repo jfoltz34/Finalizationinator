@@ -1,0 +1,20 @@
+{
+  "id": "prp_01JF0000000000000000000000",
+  "agent": "regulatory-affairs-specialist",
+  "jobId": "job_01JF0000000000000000000000",
+  "createdAt": "2026-12-11T18:00:00Z",
+  "baseCommit": "e119e57a0c3d2b1f00000000000000000000beef",
+  "branch": "main",
+  "message": "rules(jp): add designated-additive requirement",
+  "rationale": "Adds the designated-additive rule with its source; confidence stays needs-verification until QA sign-off.",
+  "changes": [
+    {
+      "path": "data/rules/jp.json",
+      "action": "update",
+      "content": "{\"schemaVersion\":1}",
+      "beforeSha": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ],
+  "contentHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "status": "pending"
+}

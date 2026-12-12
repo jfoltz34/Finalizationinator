@@ -1,0 +1,7 @@
+{
+  "name": "example-sse-stream-parser",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.20.0" }
+}

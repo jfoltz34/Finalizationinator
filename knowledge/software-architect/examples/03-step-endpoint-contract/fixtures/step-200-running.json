@@ -1,0 +1,11 @@
+{
+  "jobId": "job_01JF0000000000000000000000",
+  "step": 4,
+  "status": "running",
+  "done": false,
+  "events": [
+    { "seq": 7, "type": "tool_call", "at": "2026-12-12T15:04:05.000Z", "tool": "read_repo_file", "text": "data/rules/jp.json" },
+    { "seq": 8, "type": "text", "at": "2026-12-12T15:04:06.000Z", "text": "The JP pack has no gelatin (BSE) requirement yet." }
+  ],
+  "budget": { "stepsLeft": 16, "tokensLeft": 151200 }
+}

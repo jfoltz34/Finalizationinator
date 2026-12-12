@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finalizationinator.example/schemas/api/step-request.schema.json",
+  "title": "POST /api/jobs/:id/step request body",
+  "type": "object",
+  "required": ["expectStep"],
+  "additionalProperties": false,
+  "properties": {
+    "expectStep": {
+      "description": "The job's step counter as the client last saw it. The server runs a step only if job.step equals this value, so a retried request never runs the same step twice.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    }
+  }
+}

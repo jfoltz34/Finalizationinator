@@ -26,11 +26,13 @@ Threat model: the site is public on the internet; the console can spend money (C
 ```js
 const ALLOW = ["data/rules/**", "src/**", "public/**", "docs/**", "tests/**"];
 const DENY  = [".github/**", ".claude/**", "netlify.toml", "netlify/**", "scripts/**",
-               "package.json", "package-lock.json", "**/.env*", "**/*.pem", "**/*.key", "public/sw.js"];
+               "package.json", "package-lock.json", "**/package.json", "**/.env*", "**/*.pem", "**/*.key",
+               "public/sw.js", "public/_headers", "public/_redirects", "**/.git", "**/.git/**"];
 ```
 - Normalize first: reject absolute paths, `..`, backslashes, `//`, NUL, URL-encoded separators, symlinks (mode `120000`), anything not matching `^[A-Za-z0-9._/-]+$`.
 - **Deny wins** over allow. Workflow files (`.github/workflows`) would let a change execute code with repo secrets; function code and `netlify.toml` control the server; `.claude/**` changes the agents themselves; `package.json` could add a malicious dependency or build script. Changes there stay **human-only** (done in a normal PR by a developer).
 - Why `public/sw.js` is denied: a malicious service worker persists on users' devices even after a revert.
+- Why `public/_headers` and `public/_redirects` are denied: Netlify reads them from the publish directory, so they could weaken the CSP or add proxy rewrites **[verify]**. Any `.git` segment and nested `package.json` files are denied too. (Added 2026-12-12 from security-expert's allow-list example, `knowledge/security-expert/examples/02-path-allowlist/`.)
 - Limits: ≤ 10 files, ≤ 200 KB per file, ≤ 500 KB total, text files only (UTF-8, no binary), JSON files must parse, rule packs must pass their JSON Schema.
 - The diff shown to the user is generated **server-side** from the stored proposal, not supplied by the model.
 

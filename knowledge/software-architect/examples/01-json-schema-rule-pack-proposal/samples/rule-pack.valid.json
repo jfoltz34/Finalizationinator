@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "country": "JP",
+  "regulators": [
+    { "name": "Ministry of Health, Labour and Welfare", "url": "https://www.mhlw.go.jp/" }
+  ],
+  "last_verified": "2026-12-11",
+  "verified_by": null,
+  "requirements": [
+    {
+      "id": "jp-additives-positive-list",
+      "applies_to": ["gummy", "capsule", "softgel"],
+      "text": "All additives must be on Japan's designated additive list. [verify]",
+      "documents": ["spec-sheet", "additive-statement"],
+      "source": "https://www.mhlw.go.jp/",
+      "last_verified": "2026-12-11",
+      "confidence": "needs-verification"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "jobId": "job_01JF0000000000000000000000",
+  "step": 5,
+  "status": "waiting_approval",
+  "done": true,
+  "proposalId": "prp_01JF0000000000000000000000",
+  "events": [
+    { "seq": 9, "type": "proposal", "at": "2026-12-12T15:04:30.000Z", "text": "Proposed 1 file: data/rules/jp.json" }
+  ],
+  "budget": { "stepsLeft": 15, "tokensLeft": 140000 }
+}

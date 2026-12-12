@@ -1,0 +1,15 @@
+{
+  "id": "prp_01JF0000000000000000000000",
+  "agent": "regulatory-affairs-specialist",
+  "jobId": "job_01JF0000000000000000000000",
+  "createdAt": "2026-12-11T18:00:00Z",
+  "baseCommit": "e119e57",
+  "branch": "feature/x",
+  "message": "rules(jp): add rule\nSigned-off-by: someone",
+  "rationale": "Short but long enough.",
+  "changes": [
+    { "path": "data/rules/../../netlify.toml", "action": "update", "content": "x" }
+  ],
+  "contentHash": "not-a-hash",
+  "status": "committed"
+}

@@ -1,0 +1,22 @@
+{
+  "proposal_id": "prop_2026-12-12_eu-e171",
+  "summary": "EU rule pack: add E171 (titanium dioxide) ban for capsule shells and gummy coatings",
+  "requested_by": "regulatory-affairs-specialist",
+  "base_sha": "4f1c2a9e7b0d3c5a8e6f1b2c3d4e5f60718293a4",
+  "files": [
+    { "path": "data/rules/eu.json", "change": "modify", "bytes": 18432 },
+    { "path": "docs/changes/2026-12-12-eu-e171.md", "change": "add", "bytes": 1210 }
+  ],
+  "reviews": [
+    { "agent": "security-expert", "verdict": "approve", "checked": ["paths on allow-list", "no secrets", "JSON parses", "no script or HTML in strings"], "at": "2026-12-12T16:05:00Z" },
+    { "agent": "qa-engineer", "verdict": "pass", "checked": ["rule-pack schema", "unit tests 42/42", "document-pack render for an EU capsule"], "at": "2026-12-12T16:12:00Z" }
+  ],
+  "regulatory": { "sources": ["https://eur-lex.europa.eu/eli/reg/2022/63/oj"], "last_verified": "2026-12-12", "qa_lead_signoff": "QA lead (initials on file)" },
+  "rollback": {
+    "instant": "Netlify > Deploys > previous published deploy > Publish deploy",
+    "then": "git revert <commit sha> on main",
+    "owner": "netlify-engineer"
+  },
+  "smoke_test": ["home loads", "login works", "EU capsule pack shows the E171 line", "console lists 15 agents"],
+  "lead_approval": { "approved": true, "at": "2026-12-12T16:20:00Z" }
+}

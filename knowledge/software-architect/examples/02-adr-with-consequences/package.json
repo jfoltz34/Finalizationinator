@@ -1,0 +1,6 @@
+{
+  "name": "kb-example-adr",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test", "check": "node check-adrs.mjs ../../../../docs/decisions.md" }
+}

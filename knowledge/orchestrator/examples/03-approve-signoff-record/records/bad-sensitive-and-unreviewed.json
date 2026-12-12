@@ -1,0 +1,16 @@
+{
+  "proposal_id": "prop_2026-12-12_headers",
+  "summary": "Loosen CSP so the PDF preview can load a CDN script",
+  "requested_by": "frontend-engineer",
+  "base_sha": "main",
+  "files": [
+    { "path": "netlify.toml", "change": "modify", "bytes": 2100 },
+    { "path": "src/console/../../.github/workflows/deploy.yml", "change": "add", "bytes": 640 },
+    { "path": "public/vendor/pdf.min.js", "change": "add", "bytes": 912000 }
+  ],
+  "reviews": [
+    { "agent": "qa-engineer", "verdict": "pass", "checked": ["E2E"], "at": "2026-12-12T17:20:00Z" }
+  ],
+  "rollback": {},
+  "lead_approval": { "approved": true, "at": "2026-12-12T17:00:00Z" }
+}

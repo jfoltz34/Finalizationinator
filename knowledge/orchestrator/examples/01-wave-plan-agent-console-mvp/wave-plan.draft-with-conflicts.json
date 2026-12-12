@@ -1,0 +1,23 @@
+{
+  "goal": "First draft of waves 1-2 of the Agent Console MVP, before running the checker",
+  "waves": [
+    {
+      "wave": 1,
+      "tasks": [
+        { "id": "T1", "owner": "software-architect", "writes": ["docs/11-console-api-contract.md", "schemas/*.schema.json", "docs/README.md"], "depends_on": [], "reviewers": ["security-expert"] },
+        { "id": "T2", "owner": "security-expert", "writes": ["docs/07-agent-console-security.md", "docs/README.md"], "depends_on": [], "reviewers": ["software-architect"] },
+        { "id": "T7", "owner": "netlify-engineer", "writes": ["netlify.toml", "package.json"], "depends_on": [], "reviewers": ["security-expert"] },
+        { "id": "T8", "owner": "qa-engineer", "writes": ["package.json", "tests/**"], "depends_on": [], "reviewers": ["netlify-engineer"] },
+        { "id": "T12", "owner": "qa-engineer", "writes": ["tests/contract/**"], "depends_on": ["T1"], "reviewers": ["security-expert"] }
+      ]
+    },
+    {
+      "wave": 2,
+      "tasks": [
+        { "id": "T9", "owner": "agent-console-engineer", "writes": ["netlify/functions/**"], "depends_on": ["T1", "T7"], "reviewers": ["software-architect"] },
+        { "id": "T11", "owner": "pwa-mobile-expert", "writes": ["public/**"], "depends_on": ["T7"], "reviewers": ["qa-engineer"] },
+        { "id": "T10", "owner": "frontend-engineer", "writes": ["src/console/**", "public/console/index.html"], "depends_on": ["T1"], "reviewers": ["ux-designer-apple-hig"] }
+      ]
+    }
+  ]
+}

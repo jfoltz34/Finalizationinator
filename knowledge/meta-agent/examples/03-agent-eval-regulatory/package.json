@@ -1,0 +1,10 @@
+{
+  "name": "agent-eval-regulatory",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "grade:good": "node grade.mjs regulatory-affairs-specialist.yaml responses/good",
+    "grade:bad": "node grade.mjs regulatory-affairs-specialist.yaml responses/bad"
+  },
+  "dependencies": { "yaml": "^2.9.1" }
+}

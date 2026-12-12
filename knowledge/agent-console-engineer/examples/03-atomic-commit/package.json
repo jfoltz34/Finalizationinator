@@ -1,0 +1,7 @@
+{
+  "name": "example-atomic-commit",
+  "private": true,
+  "type": "module",
+  "description": "Approve -> one atomic commit on main via the GitHub Git Database API (no dependencies).",
+  "scripts": { "test": "node --test" }
+}

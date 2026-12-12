@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finalizationinator.example/schemas/api/error.schema.json",
+  "title": "Error envelope for every /api/* non-2xx response",
+  "type": "object",
+  "required": ["error"],
+  "additionalProperties": false,
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": ["code", "message", "requestId", "retryable"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_request", "unsupported_media_type", "unauthenticated", "forbidden_origin",
+            "job_not_found", "job_busy", "step_mismatch", "job_finished",
+            "rate_limited", "budget_exhausted", "upstream_error", "upstream_timeout", "internal"
+          ]
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "retryable": { "type": "boolean" },
+        "currentStep": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

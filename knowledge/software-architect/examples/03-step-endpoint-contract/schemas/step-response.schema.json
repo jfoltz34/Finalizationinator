@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finalizationinator.example/schemas/api/step-response.schema.json",
+  "title": "POST /api/jobs/:id/step 200 response",
+  "type": "object",
+  "required": ["jobId", "step", "status", "done", "events", "budget"],
+  "additionalProperties": false,
+  "properties": {
+    "jobId": { "$ref": "#/$defs/jobId" },
+    "step": { "type": "integer", "minimum": 1, "maximum": 20 },
+    "status": { "enum": ["running", "waiting_approval", "done", "failed", "cancelled"] },
+    "done": { "type": "boolean" },
+    "events": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/event" } },
+    "proposalId": { "type": "string", "pattern": "^prp_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "budget": {
+      "type": "object",
+      "required": ["stepsLeft", "tokensLeft"],
+      "additionalProperties": false,
+      "properties": {
+        "stepsLeft": { "type": "integer", "minimum": 0 },
+        "tokensLeft": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "waiting_approval" } } },
+      "then": { "properties": { "proposalId": true, "done": { "const": true } }, "required": ["proposalId"] }
+    },
+    {
+      "if": { "properties": { "status": { "const": "running" } } },
+      "then": { "properties": { "done": { "const": false } } },
+      "else": { "properties": { "done": { "const": true } } }
+    }
+  ],
+  "$defs": {
+    "jobId": { "type": "string", "pattern": "^job_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "event": {
+      "type": "object",
+      "required": ["seq", "type", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "type": { "enum": ["text", "tool_call", "tool_result", "proposal", "error", "budget"] },
+        "at": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "text": { "type": "string", "maxLength": 20000 },
+        "tool": { "type": "string", "pattern": "^[a-z_]{1,64}$" }
+      }
+    }
+  }
+}

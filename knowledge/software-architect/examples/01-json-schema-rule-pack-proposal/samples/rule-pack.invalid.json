@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "country": "jp",
+  "regulators": [
+    { "name": "Ministry of Health, Labour and Welfare", "url": "http://www.mhlw.go.jp/" }
+  ],
+  "last_verified": "11/12/2026",
+  "verified_by": null,
+  "requirements": [
+    {
+      "id": "JP Additives",
+      "applies_to": ["gummy", "gummy", "lozenge"],
+      "text": "All additives must be on Japan's designated additive list.",
+      "documents": ["spec-sheet"],
+      "confidence": "probably",
+      "notes": "agent added an unknown field"
+    }
+  ]
+}

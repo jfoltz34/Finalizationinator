@@ -1,0 +1,20 @@
+{
+  "name": "Vitamin C + Zinc gummy, mixed berry",
+  "dosage_form": "gummy",
+  "serving": "2 gummies (5 g)",
+  "hs6_candidate": "2106.90",
+  "ingredients": [
+    { "name": "Glucose syrup", "role": "base" },
+    { "name": "Sucrose", "role": "base" },
+    { "name": "Gelatin", "role": "gelling agent", "animal_origin": "bovine (hide)", "country_of_origin": "US", "halal_certified": false },
+    { "name": "Ascorbic acid", "role": "vitamin C", "amount": 80, "unit": "mg" },
+    { "name": "Zinc citrate", "role": "zinc", "amount": 5, "unit": "mg" },
+    { "name": "Citric acid", "e_number": "E330", "role": "acid" },
+    { "name": "Black carrot concentrate", "role": "colouring food" },
+    { "name": "Beta-carotene", "e_number": "E160a", "role": "colour" },
+    { "name": "Natural berry flavour", "role": "flavour" },
+    { "name": "Coconut oil, carnauba wax", "e_number": "E903", "role": "anti-stick / glazing" }
+  ],
+  "titanium_dioxide": false,
+  "us_claims": ["Supports immune health*"]
+}
