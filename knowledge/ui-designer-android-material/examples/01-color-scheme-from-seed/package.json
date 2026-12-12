@@ -1,0 +1,8 @@
+{
+  "name": "kb-m3-scheme-from-seed",
+  "private": true,
+  "type": "module",
+  
+  "scripts": { "generate": "node --import ./register.mjs generate.mjs" },
+  "dependencies": { "@material/material-color-utilities": "^0.4.0" }
+}

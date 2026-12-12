@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. (shape-only sample)",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2017-12-02",
+    "results": { "skip": 0, "limit": 1, "total": 1355 }
+  },
+  "results": [
+    {
+      "recall_number": "F-0000-2099",
+      "reason_for_recall": "EXAMPLE: may contain undeclared soy (lecithin).",
+      "status": "Ongoing",
+      "distribution_pattern": "ND, AZ, MN",
+      "product_quantity": "81 containers",
+      "recall_initiation_date": "20120720",
+      "state": "ND", "event_id": "62644", "product_type": "Food",
+      "product_description": "EXAMPLE gummy vitamin, 60 count.",
+      "country": "US", "city": "Fargo",
+      "recalling_firm": "Example Firm Inc",
+      "report_date": "20120905",
+      "voluntary_mandated": "Voluntary: Firm Initiated",
+      "classification": "Class II",
+      "code_info": "Lot 123",
+      "openfda": {},
+      "initial_firm_notification": "Letter"
+    }
+  ]
+}

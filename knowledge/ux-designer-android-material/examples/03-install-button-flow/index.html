@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Install demo</title></head>
+<body><button id="install" type="button" hidden>Install app</button><p id="msg" role="status"></p>
+<script type="module">
+import { createInstaller } from './install.js';
+window.inst = createInstaller({ win: window, button: install, status: msg,
+  isStandalone: () => matchMedia('(display-mode: standalone)').matches });
+</script></body></html>

@@ -1,0 +1,113 @@
+/* iOS (Liquid Glass) token overrides for the Supplement Export QA PWA.
+   Selector contract: [data-platform="ios"]; light is default, dark via
+   prefers-color-scheme (and optional [data-theme] override, see README).
+   Colour VALUES are project choices, validated by ../02-contrast-checker.
+   They are NOT Apple's system RGB values (those were not read: see README gaps). */
+
+[data-platform="ios"] {
+  /* --- semantic colour roles (light) --- */
+  --color-bg: #f2f2f7;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-text: #1c1c1e;
+  --color-text-muted: #3c3c43;      /* solid, never opacity-based: opacity would lower contrast on glass */
+  --color-primary: #0a4fb3;
+  --color-on-primary: #ffffff;
+  --color-danger: #b3261e;
+  --color-success: #1b6e2e;
+  --color-warning: #8a5a00;
+  --color-focus: #1c1c1e;           /* ring colour; paired with --color-focus-halo */
+  --color-focus-halo: #ffffff;
+  --color-separator: rgb(60 60 67 / 0.36);
+
+  /* --- glass recipe inputs --- */
+  --glass-tint: 255 255 255;        /* r g b of the glass body */
+  --glass-alpha-bar: 0.72;          /* toolbar, tab bar (small elements) */
+  --glass-alpha-sheet: 0.86;        /* sheets, popovers (large, text-heavy: more opaque) */
+  --glass-alpha-selected: 0.92;     /* selected-tab capsule on top of the bar */
+  --glass-blur: 20px;
+  --glass-saturate: 180%;
+  --glass-edge: rgb(255 255 255 / 0.55);       /* 1px specular border */
+  --glass-highlight: rgb(255 255 255 / 0.7);   /* inset top highlight */
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.18);
+
+  /* --- type (SF via system stack; sizes are rem so user font size scales them) --- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-size-body: 1.0625rem;      /* 17 pt */
+  --font-size-footnote: 0.8125rem;  /* 13 pt */
+  --font-size-tab-label: 0.6875rem; /* 11 pt = iOS minimum; see docs/04 note on raising it */
+  --font-size-title-large: 2.125rem;/* 34 pt */
+  --font-size-title: 1.0625rem;     /* 17 pt semibold inline title */
+
+  /* --- space, radius, size --- */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px;
+  --radius-sm: 10px; --radius-md: 14px; --radius-lg: 22px; --radius-xl: 28px;
+  --radius-capsule: 999px;
+  --target-min: 44px;               /* HIG default control size on iOS */
+  --tabbar-height: 62px;
+  --toolbar-height: 52px;
+
+  /* --- motion --- */
+  --motion-fast: 150ms;
+  --motion-base: 280ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Dark appearance: automatic (system) + explicit [data-theme="dark"]. Plain CSS has no
+   mixins, so the values are listed twice; keep both blocks identical. */
+@media (prefers-color-scheme: dark) {
+  [data-platform="ios"]:not([data-theme="light"]) {
+    --color-bg: #000000;
+    --color-surface: #1c1c1e;
+    --color-surface-raised: #2c2c2e;
+    --color-text: #ffffff;
+    --color-text-muted: #d1d1d6;
+    --color-primary: #7ab8ff;
+    --color-on-primary: #00203f;
+    --color-danger: #ff9a93;
+    --color-success: #7be08f;
+    --color-warning: #ffcb6b;
+    --color-focus: #ffffff;
+    --color-focus-halo: #000000;
+    --color-separator: rgb(235 235 245 / 0.3);
+    --glass-tint: 28 28 30;
+    --glass-alpha-bar: 0.8;
+    --glass-alpha-sheet: 0.9;
+    --glass-alpha-selected: 0.9;
+    --glass-edge: rgb(255 255 255 / 0.22);
+    --glass-highlight: rgb(255 255 255 / 0.18);
+    --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  }
+}
+[data-platform="ios"][data-theme="dark"] {
+  --color-bg: #000000;
+  --color-surface: #1c1c1e;
+  --color-surface-raised: #2c2c2e;
+  --color-text: #ffffff;
+  --color-text-muted: #d1d1d6;
+  --color-primary: #7ab8ff;
+  --color-on-primary: #00203f;
+  --color-danger: #ff9a93;
+  --color-success: #7be08f;
+  --color-warning: #ffcb6b;
+  --color-focus: #ffffff;
+  --color-focus-halo: #000000;
+  --color-separator: rgb(235 235 245 / 0.3);
+  --glass-tint: 28 28 30;
+  --glass-alpha-bar: 0.8;
+  --glass-alpha-sheet: 0.9;
+  --glass-alpha-selected: 0.9;
+  --glass-edge: rgb(255 255 255 / 0.22);
+  --glass-highlight: rgb(255 255 255 / 0.18);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+}
+
+/* Increased contrast: stronger text, solid-ish glass, visible edges */
+@media (prefers-contrast: more) {
+  [data-platform="ios"] {
+    --glass-alpha-bar: 1; --glass-alpha-sheet: 1; --glass-alpha-selected: 1;
+    --color-text-muted: var(--color-text);
+    --glass-edge: var(--color-text);
+  }
+}

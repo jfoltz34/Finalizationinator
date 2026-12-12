@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-platform="android">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M3 navigation bar + FAB sample</title>
+<link rel="stylesheet" href="../01-color-scheme-from-seed/colors.css">
+<style>
+  :root {
+    /* shape scale (M3 values) */
+    --md-sys-shape-corner-large: 16px;
+    --md-sys-shape-corner-full: 9999px;
+    /* type: label-medium / title-large from the M3 scale */
+    --md-sys-typescale-label-medium-size: 12px;
+    --md-sys-typescale-label-medium-line-height: 16px;
+    --md-sys-typescale-label-medium-weight: 500;
+    --md-sys-typescale-title-large-size: 22px;
+    --md-sys-typescale-title-large-line-height: 28px;
+    --md-ref-typeface-plain: Roboto, system-ui, sans-serif;
+    --motion-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--md-ref-typeface-plain); background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); }
+  .app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+  header { padding: 16px; padding-top: calc(16px + env(safe-area-inset-top)); background: var(--md-sys-color-surface); }
+  h1 { margin: 0; font-size: var(--md-sys-typescale-title-large-size); line-height: var(--md-sys-typescale-title-large-line-height); font-weight: 400; }
+  main { padding: 16px; display: grid; gap: 12px; align-content: start; }
+  .card { background: var(--md-sys-color-surface-container); border-radius: var(--md-sys-shape-corner-large); padding: 16px; }
+  .card small { color: var(--md-sys-color-on-surface-variant); }
+
+  /* FAB: primary-container, 56dp, large corner; sits above the nav bar and clear of insets */
+  .fab { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(80px + 16px + env(safe-area-inset-bottom));
+    min-width: 56px; height: 56px; padding: 0 16px; display: inline-flex; align-items: center; gap: 12px; border: 0;
+    border-radius: 16px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);
+    font: 500 14px/20px var(--md-ref-typeface-plain); box-shadow: 0 1px 3px 1px rgb(0 0 0 / .15), 0 1px 2px rgb(0 0 0 / .3); cursor: pointer; }
+  .fab svg, .dest svg { width: 24px; height: 24px; fill: currentColor; }
+
+  /* Navigation bar: 80dp, surface-container, 3-5 destinations, 64x32 pill indicator, always-visible labels */
+  nav { display: flex; background: var(--md-sys-color-surface-container); padding: 12px 8px 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); min-height: 80px; }
+  .dest { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: none; cursor: pointer;
+    color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium-weight) var(--md-sys-typescale-label-medium-size)/var(--md-sys-typescale-label-medium-line-height) var(--md-ref-typeface-plain); min-height: 48px; }
+  .dest .pill { width: 64px; height: 32px; border-radius: var(--md-sys-shape-corner-full); display: grid; place-items: center; transition: background-color 250ms var(--motion-emphasized); }
+  .dest[aria-current="page"] { color: var(--md-sys-color-on-surface); }
+  .dest[aria-current="page"] .pill { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  .dest:focus-visible, .fab:focus-visible { outline: 3px solid var(--md-sys-color-primary); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .dest .pill { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Products</h1></header>
+  <main>
+    <div class="card"><strong>Gummy, Vitamin C 250 mg</strong><br><small>Destination: Germany. Rule pack verified 2026-11-30</small></div>
+    <div class="card"><strong>Softgel, Fish oil</strong><br><small>Destination: Japan. 3 open requirements</small></div>
+  </main>
+  <nav aria-label="Primary">
+    <button class="dest" aria-current="page"><span class="pill"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H520v-240h-80v240H160Z"/></svg></span>Home</button>
+    <button class="dest"><span class="pill"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M160-160v-640h640v640H160Zm80-80h480v-480H240v480Z"/></svg></span>Packs</button>
+    <button class="dest"><span class="pill"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-80 120-320v-320l360-240 360 240v320L480-80Z"/></svg></span>Rules</button>
+    <button class="dest"><span class="pill"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M240-240h480v-80H240v80Zm0-160h480v-80H240v80Zm0-160h480v-80H240v80Z"/></svg></span>Console</button>
+  </nav>
+  <button class="fab"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg>New pack</button>
+</div>
+</body>
+</html>
