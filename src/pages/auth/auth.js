@@ -6,7 +6,8 @@ import googleIcon from '../../app/google.svg';
 import * as flows from './flows.js';
 import { MSG, MIN_PASSWORD } from './flows.js';
 
-const main = boot({ current: 'auth' });
+// /auth/ is the only page that reads a code, a token hash or a redirect error; tokens in the hash are never parsed.
+boot({ current: 'auth', keep: ['code', 'token_hash', 'type', 'error', 'error_description', 'error_code'] });
 const root = document.getElementById('auth-root');
 const params = new URLSearchParams(location.search);
 const MODES = ['signin', 'signup', 'forgot', 'reset', 'callback', 'mfa'];
@@ -267,7 +268,6 @@ async function mfaView() {
 
 // ---------- start ----------
 async function start() {
-  main.setAttribute('aria-labelledby', 'auth-h');
   if (!supabase) return show(heading(TITLES[mode]), h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, MSG.notConfigured)));
   const views = { signin: signinView, signup: signupView, forgot: forgotView, reset: resetView, callback: callbackView, mfa: mfaView };
   try { await views[mode](); } catch { show(heading(TITLES[mode]), h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, MSG.retry))); }

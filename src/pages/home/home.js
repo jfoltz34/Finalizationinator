@@ -5,8 +5,9 @@ import { api, describeError } from '../../app/api.js';
 import googleIcon from '../../app/google.svg';
 import { startGoogle, MSG } from '../auth/flows.js';
 import { AGENTS } from './agents-static.js';
+import { scrubAuthParams } from '../../app/scrub.js';
 
-boot({ current: 'home' });
+boot({ current: 'home', keep: true });
 
 // Supabase falls back to the Site URL when a redirect is not allow-listed: forward any stray auth
 // return to /auth/ (constant same-origin path; the code is consumed there, once).
@@ -16,7 +17,9 @@ const stray = q.has('code') || q.has('token_hash') || q.has('error_description')
 if (stray) {
   const keep = new URLSearchParams();
   for (const k of ['code', 'token_hash', 'type', 'error', 'error_description']) if (q.has(k)) keep.set(k, q.get(k));
-  const hashPart = h_.has('error') || h_.has('error_description') ? location.hash : '';
+  const hp = new URLSearchParams();
+  for (const k of ['error', 'error_description']) if (h_.has(k)) hp.set(k, h_.get(k));
+  const hashPart = hp.toString() ? `#${hp.toString()}` : ''; // never the tokens
   location.replace(`/auth/?mode=callback&${keep.toString()}${hashPart}`);
 }
 
@@ -79,6 +82,7 @@ async function renderAccountPanel(session) {
 }
 
 if (!stray) { // after a forward, do nothing else (F11)
+  scrubAuthParams(); // tokens or other auth params in the hash are dropped, never parsed
   const session = await getSession();
   renderAccountPanel(session);
   renderExperts(session);

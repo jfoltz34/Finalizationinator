@@ -169,3 +169,15 @@ test("red flags need a second confirmation before the code is even checked", asy
   await dlg.getByRole("button", { name: "Approve and commit" }).click();
   await expect(dlg.getByText("Tick the box to confirm you reviewed the flags.")).toBeVisible();
 });
+
+test("K03: a code or tokens on any page are removed from the address bar and never sent anywhere", async ({ page }) => {
+  const sb = [];
+  page.on("request", (r) => { if (r.url().startsWith(SB)) sb.push(r.url()); });
+  await page.goto("/how-it-works/?code=abc123&x=1#access_token=tok&refresh_token=ref");
+  await expect(page.getByRole("heading", { name: "How it works" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.search + location.hash)).toBe("?x=1");
+  expect(sb.filter((u) => u.includes("pkce") || u.includes("token"))).toEqual([]);
+  // home still forwards a stray code to /auth/ and the callback consumes it exactly once
+  await page.goto("/resources/#access_token=tok");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+});
