@@ -1,0 +1,12 @@
+{
+  "id": "eu-additive-e171-not-permitted",
+  "applies_to": ["capsule", "softgel", "gummy", "tablet"],
+  "text": "Titanium dioxide (E171) may not be used as a food additive, including in capsule and softgel shells, coatings and gummy colourings. Shell and colour suppliers must confirm the product is E171-free.",
+  "documents": ["spec-sheet", "statement-e171-free", "shell-supplier-coa"],
+  "legal_basis": "Commission Regulation (EU) 2022/63 amending Annexes II and III to Regulation (EC) No 1333/2008 [verify]",
+  "source": "https://eur-lex.europa.eu/eli/reg/2022/63/oj",
+  "last_verified": null,
+  "verified_by": null,
+  "confidence": "needs-verification",
+  "notes": "Taken from the lead's research summary (docs/01 §4). EUR-Lex was unreachable on 2026-12-12, so the regulation text, its transition dates and any later amendment have not been read. QA lead to confirm against EUR-Lex before changing confidence."
+}

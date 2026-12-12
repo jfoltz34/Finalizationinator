@@ -1,0 +1,105 @@
+{
+  "goal": "Agent Console MVP: list agents, streamed chat, Free-plan step-loop job, proposal, Approve -> one atomic commit to main",
+  "binding": ["ADR-001", "ADR-002", "ADR-003"],
+  "done_criteria": [
+    "GET /api/agents returns name, description, model, personality, color only (no system prompts) behind the session gate",
+    "POST /api/agents/:name/chat streams one turn; Claude is called only from a Netlify Function",
+    "POST /api/agents/:name/jobs + repeated POST /api/jobs/:id/step run a bounded job to end_turn or a proposal (no background functions)",
+    "GET /api/proposals/:id returns a server-generated diff; Approve re-checks session, Origin, contentHash, allow-list, base commit, then makes one fast-forward commit to main",
+    "security-expert verdict PASS, qa-engineer sign-off, rollback rehearsed"
+  ],
+  "waves": [
+    {
+      "wave": 1,
+      "name": "contracts, design, platform, test harness",
+      "tasks": [
+        { "id": "T1", "owner": "software-architect", "goal": "API contract and JSON Schemas for job, proposal, audit event",
+          "writes": ["docs/11-console-api-contract.md", "schemas/job.schema.json", "schemas/proposal.schema.json", "schemas/audit-event.schema.json", "docs/README.md"],
+          "depends_on": [], "reviewers": ["security-expert", "netlify-engineer"] },
+        { "id": "T2", "owner": "security-expert", "goal": "MVP control checklist and abuse cases for gate, step loop and Approve",
+          "writes": ["docs/07-agent-console-security.md"],
+          "depends_on": [], "reviewers": ["software-architect"] },
+        { "id": "T3", "owner": "ux-designer-apple-hig", "goal": "iPhone flows: agent list, chat, job progress, proposal review, Approve confirm wording",
+          "writes": ["docs/design/console-flows-ios.md"],
+          "depends_on": [], "reviewers": ["frontend-engineer", "qa-engineer"] },
+        { "id": "T4", "owner": "ux-designer-android-material", "goal": "Android flows for the same screens, predictive back on the confirm dialog",
+          "writes": ["docs/design/console-flows-android.md"],
+          "depends_on": [], "reviewers": ["frontend-engineer", "qa-engineer"] },
+        { "id": "T5", "owner": "ui-designer-apple-liquid-glass", "goal": "Console tokens for iOS, with reduced-transparency fallbacks",
+          "writes": ["src/styles/tokens/ios.css"],
+          "depends_on": [], "reviewers": ["frontend-engineer"] },
+        { "id": "T6", "owner": "ui-designer-android-material", "goal": "Console tokens for Android (M3)",
+          "writes": ["src/styles/tokens/android.css"],
+          "depends_on": [], "reviewers": ["frontend-engineer"] },
+        { "id": "T7", "owner": "netlify-engineer", "goal": "/api/* redirects, headers, build script; sole owner of package.json this wave; confirm Free-plan [verify] limits",
+          "writes": ["netlify.toml", "package.json", "docs/04-netlify-architecture.md"],
+          "depends_on": [], "reviewers": ["security-expert", "qa-engineer"] },
+        { "id": "T8", "owner": "qa-engineer", "goal": "Vitest + msw + Playwright harness; recorded fixtures for GitHub and Anthropic",
+          "writes": ["vitest.config.ts", "playwright.config.ts", "tests/setup/**", "tests/fixtures/**"],
+          "depends_on": [], "reviewers": ["netlify-engineer"] }
+      ]
+    },
+    {
+      "wave": 2,
+      "name": "gate, list, chat; UI shell; service worker; contract tests",
+      "tasks": [
+        { "id": "T9", "owner": "agent-console-engineer", "goal": "session gate, login lockout, agents list, streamed chat, build-agents script",
+          "writes": ["netlify/functions/_lib/session.mts", "netlify/functions/_lib/ratelimit.mts", "netlify/functions/_lib/audit.mts",
+                     "netlify/functions/auth-login.mts", "netlify/functions/auth-logout.mts", "netlify/functions/agents-list.mts",
+                     "netlify/functions/agent-chat.mts", "scripts/build-agents.mjs"],
+          "depends_on": ["T1", "T2", "T7"], "reviewers": ["security-expert", "software-architect", "qa-engineer"] },
+        { "id": "T10", "owner": "frontend-engineer", "goal": "console screens against the contract with mocks",
+          "writes": ["src/console/**"],
+          "depends_on": ["T1", "T3", "T4", "T5", "T6"], "reviewers": ["ux-designer-apple-hig", "ux-designer-android-material", "pwa-mobile-expert"] },
+        { "id": "T11", "owner": "pwa-mobile-expert", "goal": "service worker: network-only for /api/**, never cache console responses",
+          "writes": ["public/sw.js"],
+          "depends_on": ["T7"], "reviewers": ["security-expert", "qa-engineer"] },
+        { "id": "T12", "owner": "qa-engineer", "goal": "contract tests from schemas; allow-list cases from docs/07 written test-first",
+          "writes": ["tests/contract/**", "tests/unit/allowlist.test.ts"],
+          "depends_on": ["T1", "T2", "T8"], "reviewers": ["security-expert"] }
+      ]
+    },
+    {
+      "wave": 3,
+      "name": "step loop, proposals, Approve; browser runner; function and E2E tests",
+      "tasks": [
+        { "id": "T13", "owner": "agent-console-engineer", "goal": "jobs + step loop, proposals, allow-list, Git Database API commit, reject, audit",
+          "writes": ["netlify/functions/_lib/allowlist.mts", "netlify/functions/_lib/github-commit.mts", "netlify/functions/_lib/blobs.mts",
+                     "netlify/functions/jobs-create.mts", "netlify/functions/job-step.mts", "netlify/functions/job-get.mts",
+                     "netlify/functions/proposal-get.mts", "netlify/functions/proposal-approve.mts", "netlify/functions/proposal-reject.mts",
+                     "netlify/functions/audit-list.mts"],
+          "depends_on": ["T9", "T12"], "reviewers": ["security-expert", "software-architect", "qa-engineer"] },
+        { "id": "T14", "owner": "frontend-engineer", "goal": "browser step-loop driver with backoff and visibilitychange resume; proposal review + Approve dialog",
+          "writes": ["src/console/job-runner.ts", "src/console/proposal-review.ts"],
+          "depends_on": ["T10"], "reviewers": ["ux-designer-apple-hig", "ux-designer-android-material", "security-expert"] },
+        { "id": "T15", "owner": "qa-engineer", "goal": "function tests (approve: stale 422, expired token 401, deny-list paths) and console E2E on iPhone/Pixel",
+          "writes": ["tests/functions/**", "tests/e2e/console.spec.ts"],
+          "depends_on": ["T9", "T12"], "reviewers": ["security-expert"] }
+      ]
+    },
+    {
+      "wave": 4,
+      "name": "reviews (read-only)",
+      "tasks": [
+        { "id": "T16", "owner": "security-expert", "goal": "mandatory review of T7, T9, T11, T13, T14 + security tests", "writes": [], "depends_on": ["T13", "T14", "T15", "T11"], "reviewers": [] },
+        { "id": "T17", "owner": "qa-engineer", "goal": "full CI, axe, E2E, release sign-off draft", "writes": [], "depends_on": ["T13", "T14", "T15"], "reviewers": [] },
+        { "id": "T18", "owner": "software-architect", "goal": "conformance to schemas and ADR-001..003", "writes": [], "depends_on": ["T13"], "reviewers": [] },
+        { "id": "T19", "owner": "netlify-engineer", "goal": "env-var checklist in Netlify UI: GITHUB_TOKEN production only, no token in Deploy Previews", "writes": [], "depends_on": ["T7", "T13"], "reviewers": ["security-expert"] }
+      ]
+    },
+    {
+      "wave": 5,
+      "name": "release",
+      "tasks": [
+        { "id": "T20", "owner": "orchestrator", "goal": "present to lead; on approval commit to main in this reviewed session", "writes": [], "depends_on": ["T16", "T17", "T18", "T19"], "reviewers": [] }
+      ]
+    },
+    {
+      "wave": 6,
+      "name": "post-deploy",
+      "tasks": [
+        { "id": "T21", "owner": "qa-engineer", "goal": "smoke test production; first Console Approve dry run on a docs/ file; rollback rehearsal", "writes": [], "depends_on": ["T20"], "reviewers": ["netlify-engineer"] }
+      ]
+    }
+  ]
+}

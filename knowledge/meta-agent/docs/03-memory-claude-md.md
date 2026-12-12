@@ -31,5 +31,5 @@ Files above the working directory load at launch; files in subdirectories load o
 - First 200 lines or 25KB of `MEMORY.md` load at session start; keep one line per entry, detail in topic files. Over the limit, content past it is dropped on next load.
 
 ## Implications for us
-- Our CLAUDE.md (~60 lines) is within budget. Don't duplicate CLAUDE.md rules into every agent body; agents already get it. Restate only what a role must not miss (the "How this team works" block is a deliberate exception: it is short and critical).
+- Our CLAUDE.md (50 lines on 2026-12-12) is within budget. Don't duplicate CLAUDE.md rules into every agent body; agents already get it. Restate only what a role must not miss (the "How this team works" block is a deliberate exception: it is short and critical).
 - Keep agent rules and CLAUDE.md consistent; a conflict makes behaviour arbitrary.

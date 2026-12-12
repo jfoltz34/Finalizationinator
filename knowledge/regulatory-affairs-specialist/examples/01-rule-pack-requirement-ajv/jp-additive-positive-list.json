@@ -1,0 +1,12 @@
+{
+  "id": "jp-additives-positive-list",
+  "applies_to": ["gummy", "capsule", "softgel", "tablet", "powder"],
+  "text": "Every additive (colours, sweeteners, glazing agents, shell opacifiers) must be a designated additive or an existing additive under the Food Sanitation Act, within its use standards. Check each E-number against the Japanese list.",
+  "documents": ["spec-sheet", "additive-statement"],
+  "legal_basis": "Food Sanitation Act, Article 12 [verify]",
+  "source": "https://www.mhlw.go.jp/english/topics/foodsafety/foodadditives/index.html",
+  "last_verified": null,
+  "verified_by": null,
+  "confidence": "needs-verification",
+  "notes": "From docs/01 §5. MHLW site unreachable on 2026-12-12; URL is the expected English page [verify URL]."
+}

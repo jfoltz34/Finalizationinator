@@ -1,0 +1,8 @@
+{
+  "name": "agent-roster-validator",
+  "private": true,
+  "type": "module",
+  "description": "Checks .claude/agents, .claude/skills and docs/expert-roster.md stay in sync.",
+  "scripts": { "validate": "node validate-agents.mjs ../../../.." },
+  "dependencies": { "yaml": "^2.9.1" }
+}
