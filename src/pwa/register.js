@@ -2,7 +2,7 @@
 //   import { registerSW } from '/src/pwa/register.js'; registerSW();
 // Safe to call on every page; no-ops where service workers are unsupported or in dev.
 import './pwa.css';
-import { buildBar, watchForUpdate, reloadOnControllerChange } from './core.js';
+import { buildBar, mountBar, watchForUpdate, reloadOnControllerChange } from './core.js';
 
 // CSP has require-trusted-types-for 'script': the worker URL must be a TrustedScriptURL.
 // The policy allows exactly '/sw.js' and nothing else.
@@ -40,12 +40,12 @@ export async function registerSW(opts = {}) {
       const apply = () => worker.postMessage('skipWaiting');
       if (opts.onUpdate) return opts.onUpdate(apply);
       if (document.getElementById('pwa-update')) return;
-      document.body.append(buildBar(document, {
+      mountBar(document, buildBar(document, {
         id: 'pwa-update',
         message: 'A new version is available.',
         actions: [
           { label: 'Reload', onClick: apply },
-          { label: 'Later', onClick: (bar) => bar.remove() },
+          { label: 'Later', text: true, onClick: (bar) => bar.remove() },
         ],
       }));
     },

@@ -1,4 +1,7 @@
-/* Install / update bars. Class-based only: CSP style-src 'self' forbids inline styles. */
+/* Install / update bars. Class-based only: CSP style-src 'self' forbids inline style attributes. */
+.pwa-bar-open {
+  padding-bottom: calc(var(--pwa-bar-h, 96px) + env(safe-area-inset-bottom));
+}
 .pwa-bar {
   position: fixed;
   left: max(12px, env(safe-area-inset-left));
@@ -12,21 +15,28 @@
   padding: 12px 16px;
   border-radius: var(--radius-md, 12px);
   background: var(--color-surface, #fff);
-  color: var(--color-on-surface, #1b1b1f);
-  border: 1px solid var(--color-outline, #c4c6d0);
+  color: var(--color-text, #1b1b1f);
+  border: 1px solid var(--color-separator, #c4c6d0);
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
   font: 16px/1.4 system-ui, sans-serif;
 }
 .pwa-bar__text { flex: 1 1 14em; }
 .pwa-bar__btn {
-  min-height: 44px;
-  min-width: 44px;
+  min-height: var(--target-min, 44px);
+  min-width: var(--target-min, 44px);
   padding: 0 16px;
   border: 0;
   border-radius: var(--radius-sm, 8px);
-  background: var(--color-primary, #0b5394);
-  color: var(--color-on-primary, #fff);
+  background: var(--color-accent, #0b5394);
+  color: var(--color-on-accent, #fff);
   font: inherit;
   cursor: pointer;
 }
-.pwa-bar__btn:focus-visible { outline: 3px solid var(--color-focus, #ffb300); outline-offset: 2px; }
+.pwa-bar__btn--text {
+  background: transparent;
+  color: var(--color-accent, #0b5394);
+}
+.pwa-bar__btn:focus-visible {
+  outline: var(--focus-ring, 3px solid currentColor);
+  outline-offset: var(--focus-offset, 2px);
+}

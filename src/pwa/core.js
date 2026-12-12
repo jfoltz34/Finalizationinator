@@ -36,7 +36,7 @@ export function buildBar(doc, { id, message, actions }) {
   root.setAttribute('role', 'status');
   root.append(el(doc, 'span', 'pwa-bar__text', message));
   for (const a of actions) {
-    const b = el(doc, 'button', 'pwa-bar__btn', a.label);
+    const b = el(doc, 'button', a.text ? 'pwa-bar__btn pwa-bar__btn--text' : 'pwa-bar__btn', a.label);
     b.type = 'button';
     b.addEventListener('click', () => a.onClick(root));
     root.append(b);
@@ -83,4 +83,37 @@ export function createInstallController({ win, ui, onOutcome = () => {} }) {
     },
     get ready() { return deferred !== null; },
   };
+}
+
+/** Mount a bar and reserve bottom space so it never covers page content. Removing the bar releases the space. */
+export function mountBar(doc, bar) {
+  const body = doc.body;
+  body.append(bar);
+  body.classList.add('pwa-bar-open');
+  const h = bar.getBoundingClientRect?.().height ?? 0;
+  body.style.setProperty('--pwa-bar-h', `${Math.ceil(h) + 24}px`); // CSSOM, allowed by CSP
+  const orig = bar.remove.bind(bar);
+  bar.remove = () => {
+    orig();
+    if (!doc.querySelector('.pwa-bar')) {
+      body.classList.remove('pwa-bar-open');
+      body.style.removeProperty('--pwa-bar-h');
+    }
+  };
+  return bar;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+export const DISMISS_DAYS = 7;
+
+/** True while a "Not now" dismissal (timestamp in storage) is under 7 days old. */
+export function isDismissed(storage, key, now = Date.now()) {
+  try {
+    const t = Number(storage.getItem(key));
+    return Number.isFinite(t) && t > 0 && now - t < DISMISS_DAYS * DAY;
+  } catch { return false; }
+}
+
+export function rememberDismissal(storage, key, now = Date.now()) {
+  try { storage.setItem(key, String(now)); } catch { /* private mode */ }
 }

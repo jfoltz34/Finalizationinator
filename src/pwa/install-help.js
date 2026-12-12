@@ -1,7 +1,9 @@
 // Install help. showInstallHelp() = iOS "Share -> Add to Home Screen" card (dismissible, remembered).
 // initInstallPrompt() = Android/Chromium "Install app" button via beforeinstallprompt.
 import './pwa.css';
-import { buildBar, shouldShowIosHelp, createInstallController } from './core.js';
+import { buildBar, mountBar, shouldShowIosHelp, createInstallController, isDismissed, rememberDismissal } from './core.js';
+
+const INSTALL_DISMISS_KEY = 'pwa:installDismissedAt';
 
 /** @returns {HTMLElement|null} the card, or null when not applicable (not iOS, installed, dismissed). */
 export function showInstallHelp() {
@@ -15,7 +17,7 @@ export function showInstallHelp() {
       onClick: (b) => { try { localStorage.setItem('iosHelpDismissed', '1'); } catch { /* ignore */ } b.remove(); },
     }],
   });
-  document.body.append(bar);
+  mountBar(document, bar);
   return bar;
 }
 
@@ -27,15 +29,16 @@ export function initInstallPrompt() {
     ui: {
       show() {
         if (bar || document.getElementById('pwa-install')) return;
+        if (isDismissed(window.localStorage, INSTALL_DISMISS_KEY)) return;
         bar = buildBar(document, {
           id: 'pwa-install',
           message: 'Install this app for quick access.',
           actions: [
             { label: 'Install', onClick: () => ctl.install() },
-            { label: 'Not now', onClick: (b) => b.remove() },
+            { label: 'Not now', text: true, onClick: (b) => { rememberDismissal(window.localStorage, INSTALL_DISMISS_KEY); b.remove(); bar = null; } },
           ],
         });
-        document.body.append(bar);
+        mountBar(document, bar);
       },
       hide() { bar?.remove(); bar = null; },
     },
