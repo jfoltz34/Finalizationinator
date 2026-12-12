@@ -8,7 +8,7 @@ import { BlobsServer } from "@netlify/blobs/server";
 import { mintToken } from "../setup/mint.mjs";
 
 export const ROOT = resolve(import.meta.dirname, "..", "..");
-export const ANTHROPIC = () => "http://127.0.0.1:54322"; // the A6 mock, never the env (tests stub it)
+export const ANTHROPIC = () => process.env.MOCK_ANTHROPIC_URL || "http://127.0.0.1:54322"; // the A6 mock (random port set by tests/setup/global-mocks.mjs), never ANTHROPIC_BASE_URL (tests stub it)
 export const ORIGIN = "http://localhost:8888";
 
 export function buildAgents() {

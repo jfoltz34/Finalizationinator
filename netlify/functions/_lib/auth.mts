@@ -30,6 +30,12 @@ export class HttpError extends Error {
   code: string;
   headers: Record<string, string>;
   extra: { currentStep?: number; path?: string };
+  /**
+   * Server-side only, set on 401s by auth.mts (decision D25): "expired" = a genuine token whose only fault is `exp`
+   * (its signature was verified first), "missing" = no Authorization header, "invalid" = anything else (bad
+   * signature, shape, alg, unknown kid, wrong claims, getUser refusal). Never sent to the client (toResponse ignores it).
+   */
+  reason?: AuthFailReason;
   constructor(
     status: number,
     code: string,
@@ -44,6 +50,8 @@ export class HttpError extends Error {
     this.extra = extra;
   }
 }
+
+export type AuthFailReason = "expired" | "missing" | "invalid";
 
 export interface AuthUser {
   userId: string;   // JWT sub (UUID)
@@ -71,9 +79,11 @@ const RETRY_AFTER_UNAVAILABLE = "5";
 // ---------------------------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------------------------
-function unauthorized(reason: string): HttpError {
-  logAuth("auth.reject", reason);
-  return new HttpError(401, "unauthorized");
+function unauthorized(detail: string, reason: AuthFailReason = "invalid"): HttpError {
+  logAuth("auth.reject", detail);
+  const e = new HttpError(401, "unauthorized");
+  e.reason = reason;
+  return e;
 }
 
 function unavailable(reason: string): HttpError {
@@ -120,7 +130,7 @@ function emailOf(v: unknown): string | undefined {
 /** Reads `Authorization: Bearer <jwt>` and checks its shape before any network call (SEC-AUTH-01). */
 function readBearer(req: Request): { token: string; header: Record<string, unknown>; payload: Record<string, unknown> } {
   const h = req.headers.get("authorization");
-  if (!h) throw unauthorized("missing_header");
+  if (!h) throw unauthorized("missing_header", "missing");
   if (!h.startsWith("Bearer ")) throw unauthorized("not_bearer");
   const token = h.slice(7);
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) throw unauthorized("token_length");
@@ -208,7 +218,8 @@ async function verifyWithJwks(cfg: AuthConfig, token: string, header: Record<str
     return payload as Record<string, unknown>;
   } catch (err) {
     const code = (err as { code?: string })?.code ?? "verify_failed";
-    throw unauthorized(code);
+    // jose checks the signature before the claims, so ERR_JWT_EXPIRED means a genuine, merely expired token.
+    throw unauthorized(code, code === "ERR_JWT_EXPIRED" ? "expired" : "invalid");
   }
 }
 
@@ -243,7 +254,9 @@ function checkClaims(cfg: AuthConfig, claims: Record<string, unknown>, nowS: num
   if (claims.role !== "authenticated") throw unauthorized("role_claim"); // rejects anon and service_role tokens
   if (claims.iss !== cfg.issuer) throw unauthorized("iss");
   if (!audIncludesAuthenticated(claims.aud)) throw unauthorized("aud");
-  if (typeof claims.exp !== "number" || claims.exp + CLOCK_TOLERANCE_S <= nowS) throw unauthorized("exp");
+  if (typeof claims.exp !== "number") throw unauthorized("exp_missing");
+  // Only reached for a proven token (verified signature, or getUser said 200), so this is a genuine expiry.
+  if (claims.exp + CLOCK_TOLERANCE_S <= nowS) throw unauthorized("exp", "expired");
   if (claims.is_anonymous === true) throw unauthorized("anonymous"); // anonymous sign-ins are off (SEC-AUTH-12)
 }
 

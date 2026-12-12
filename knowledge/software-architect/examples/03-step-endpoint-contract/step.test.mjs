@@ -78,6 +78,38 @@ test("a retried request with the old expectStep does not run the step twice", as
   assert.equal(calls, 1);
 });
 
+test("a step that finished between the pre-check and the lock is caught under the lock (no second model call)", async () => {
+  let calls = 0;
+  const { store, handler } = await setup({ runStep: async () => (calls++, { status: "running", tokens: 10, events: [] }) });
+  // Simulate another tab: it completes step 0 and releases its lock just before this request takes the lock.
+  const setJSON = store.setJSON.bind(store);
+  let raced = false;
+  store.setJSON = async (key, value, opts) => {
+    if (key === `locks/${JOB}` && !raced) {
+      raced = true;
+      const cur = await store.getWithMetadata(`jobs/${JOB}`, { type: "json" });
+      await setJSON(`jobs/${JOB}`, { ...cur.data, step: 1 }, { onlyIfMatch: cur.etag });
+    }
+    return setJSON(key, value, opts);
+  };
+  const j = await expectError(await handler(post({ expectStep: 0 }), ctx), 409, "step_mismatch");
+  assert.equal(j.error.currentStep, 1);
+  assert.equal(calls, 0, "the model (and its tools) never ran");
+  assert.equal(await store.getWithMetadata(`locks/${JOB}`), null, "our lock released");
+});
+
+test("a step never deletes a lock it does not own", async () => {
+  const { store, handler } = await setup({ runStep: async () => {
+    // our lock expires mid-step and another tab takes it over
+    const held = await store.getWithMetadata(`locks/${JOB}`, { type: "json" });
+    await store.setJSON(`locks/${JOB}`, { until: Date.now() + 60_000, rid: "other", owner: "other" }, { onlyIfMatch: held.etag });
+    return { status: "running", tokens: 1, events: [] };
+  } });
+  await handler(post({ expectStep: 0 }), ctx);
+  const lock = await store.getWithMetadata(`locks/${JOB}`, { type: "json" });
+  assert.equal(lock?.data?.owner, "other");
+});
+
 test("409 job_busy with Retry-After while another tab holds the lock", async () => {
   const { store, handler } = await setup();
   await store.setJSON(`locks/${JOB}`, { until: Date.now() + 30_000, rid: "other" }, { onlyIfNew: true });

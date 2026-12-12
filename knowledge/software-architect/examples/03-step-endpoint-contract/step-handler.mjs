@@ -5,6 +5,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
 const load = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 const ajv = new Ajv2020({ strict: true });
@@ -32,15 +33,21 @@ export function makeStepHandler({ store, requireSession, runStep, now = () => Da
     if (!/^job_[0-9A-HJKMNP-TV-Z]{26}$/.test(jobId ?? "")) return fail(404, "job_not_found", "No such job.", rid);
     const jobKey = `jobs/${jobId}`, lockKey = `locks/${jobId}`;
 
-    const rec = await store.getWithMetadata(jobKey, { type: "json" });
-    if (!rec) return fail(404, "job_not_found", "No such job.", rid);
-    const job = rec.data;
-    if (TERMINAL.has(job.status)) return fail(409, "job_finished", `Job is ${job.status}.`, rid, { extra: { currentStep: job.step } });
-    if (job.step !== body.expectStep) return fail(409, "step_mismatch", "Job moved on; reload it with GET /api/jobs/:id.", rid, { extra: { currentStep: job.step } });
+    // Cheap pre-check before the lock (saves a lock write for stale clients). Not trusted: re-checked under the lock.
+    const pre = await store.getWithMetadata(jobKey, { type: "json" });
+    const check = (r) => {
+      if (!r) return fail(404, "job_not_found", "No such job.", rid);
+      if (TERMINAL.has(r.data.status)) return fail(409, "job_finished", `Job is ${r.data.status}.`, rid, { extra: { currentStep: r.data.step } });
+      if (r.data.step !== body.expectStep) return fail(409, "step_mismatch", "Job moved on; reload it with GET /api/jobs/:id.", rid, { extra: { currentStep: r.data.step } });
+      return null;
+    };
+    const early = check(pre);
+    if (early) return early;
 
     // Lock: create-only write; take over an expired lock with a conditional write on its ETag.
     const lockUntil = now() + lockTtlMs;
-    let lock = await store.setJSON(lockKey, { until: lockUntil, rid }, { onlyIfNew: true });
+    const owner = randomUUID(); // release only our own lock
+    let lock = await store.setJSON(lockKey, { until: lockUntil, rid, owner }, { onlyIfNew: true });
     if (!lock.modified) {
       const held = await store.getWithMetadata(lockKey, { type: "json" });
       if (held && held.data.until > now()) {
@@ -48,12 +55,19 @@ export function makeStepHandler({ store, requireSession, runStep, now = () => Da
         return fail(409, "job_busy", "Another tab is running this job.", rid, { retryable: true, headers: { "Retry-After": String(wait) } });
       }
       lock = held
-        ? await store.setJSON(lockKey, { until: lockUntil, rid }, { onlyIfMatch: held.etag })
-        : await store.setJSON(lockKey, { until: lockUntil, rid }, { onlyIfNew: true });
+        ? await store.setJSON(lockKey, { until: lockUntil, rid, owner }, { onlyIfMatch: held.etag })
+        : await store.setJSON(lockKey, { until: lockUntil, rid, owner }, { onlyIfNew: true });
       if (!lock.modified) return fail(409, "job_busy", "Another tab is running this job.", rid, { retryable: true, headers: { "Retry-After": "2" } });
     }
 
     try {
+      // Under the lock: re-load and re-check. Another step may have finished between the pre-check and the lock;
+      // without this, a second stepper would run the model and its tools (e.g. create a proposal) before its save
+      // fails. The save below uses THIS read's etag.
+      const rec = await store.getWithMetadata(jobKey, { type: "json" });
+      const late = check(rec);
+      if (late) return late;
+      const job = rec.data;
       let out;
       try {
         out = await runStep(job, { signal: AbortSignal.timeout(20_000) }); // one Claude call + its tools
@@ -77,7 +91,9 @@ export function makeStepHandler({ store, requireSession, runStep, now = () => Da
         budget: { stepsLeft: Math.max(0, maxSteps - nextStep), tokensLeft: Math.max(0, job.tokenBudget - (job.tokensUsed ?? 0) - out.tokens) },
       }, { headers: { "Cache-Control": "no-store" } });
     } finally {
-      await store.delete(lockKey);
+      // No conditional delete in Blobs [verify]: re-check the owner first; the TTL covers the remaining gap.
+      const cur = await store.getWithMetadata(lockKey, { type: "json" });
+      if (cur?.data?.owner === owner) await store.delete(lockKey);
     }
   };
 }

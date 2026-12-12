@@ -10,6 +10,7 @@ export async function setup() {
   process.env.VITE_SUPABASE_URL = running.supabase.url;
   process.env.ANTHROPIC_BASE_URL = running.anthropic.url;
   process.env.GITHUB_API_URL = running.github.url;
+  process.env.MOCK_ANTHROPIC_URL = running.anthropic.url; // for helpers that must not read ANTHROPIC_BASE_URL (tests stub it)
   process.env.MOCKS_OWNED = "1";
 }
 export async function teardown() { await running?.stop(); delete process.env.MOCKS_OWNED; }

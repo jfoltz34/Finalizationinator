@@ -81,7 +81,7 @@ Set in Netlify. "Builds" variables are read by `npm run build` and inlined into 
 | `GITHUB_REPO` | Functions | no | no | `jfoltz34/Finalizationinator` (the default) |
 | `REQUIRE_AAL2` | Functions | no | no | unset or `true`. Exactly `false` is an audited break-glass; it never unlocks Approve |
 | `SUPABASE_JWT_VERIFY` | Functions | no | no | `auto` (default); `jwks` or `getuser` to force one |
-| `FUNCTION_TIME_LIMIT_MS` | Functions | no | no | default `26000`. Set the real Free-plan limit after the first deploy ([verify]) |
+| `FUNCTION_TIME_LIMIT_MS` | Functions | no | no | leave **unset** (default `26000`) until the Free-plan limit is read after the first deploy ([verify]); then set it |
 | `OPENFDA_API_KEY`, `DATAWEB_TOKEN` | Functions | yes | not in this build | belong to the data-API proxies, not built yet |
 
 **Test-only variables: never set in Netlify.** `ANTHROPIC_BASE_URL`, `GITHUB_API_URL`, `ALLOW_TEST_APPROVE`, plus the local `CONTEXT=dev` and `URL=http://localhost:8888`. In production the base-URL overrides are ignored and audited, and Approve refuses unless `CONTEXT` is `production`.
@@ -98,7 +98,7 @@ The Supabase secret key, the `service_role` key and the JWT secret are never use
 
 The full checklist with every dashboard setting, source and wording is [docs/11 section 7](docs/11-supabase-auth.md). Short version:
 
-1. **Apply the migration yourself.** Supabase Dashboard, SQL Editor, paste `supabase/migrations/20261212000000_profiles.sql`, Run. The build never applies it. Check RLS is on and only `authenticated` has `SELECT` on `public.profiles` (docs/11 section 7.1). Backfill with the one-line insert there only if users existed before the migration.
+1. **Apply the migration yourself.** Supabase Dashboard, SQL Editor, paste `supabase/migrations/20261212000000_profiles.sql`, Run. The build never applies it. Check RLS is on and only `authenticated` has `SELECT` on `public.profiles` (docs/11 section 7.1). The migration already backfills users who existed before it ran, so no separate backfill is needed.
 2. **Rotate to asymmetric JWT signing keys: a hard prerequisite before go-live.** Settings, JWT Keys, migrate and rotate to the new ES256 key, wait at least 1 h 15 min, then revoke the legacy secret. The API refuses HS256 tokens, so on a project still signing with the legacy secret every API call returns 401. Check: the `alg` in an access token header must be `ES256` (live check V8).
 3. **URL Configuration.** Site URL: the production site URL. Redirect URLs, exact entries only, no wildcards:
    - `https://<production site>/auth/?mode=callback`
@@ -119,7 +119,7 @@ Only the owner does this, in the Supabase SQL editor. There is no promote endpoi
 1. The person signs up (email or Google) at `/auth/`, confirms their email and signs in.
 2. **They enrol TOTP first** at `/auth/?mode=mfa` (QR code or secret in an authenticator app) and enter the 6-digit code. Do this before promotion.
 3. Owner: Dashboard, Authentication, Users, copy the person's **User UID**. Check the factor: `select factor_type, status from auth.mfa_factors where user_id = '<uuid>';` must show `totp` and `verified`.
-4. Owner promotes: `update public.profiles set role = 'super_admin' where id = '<uuid>' returning id, role;` and expects exactly one row. Zero rows means the user signed up before the migration: run the backfill from docs/11 and repeat.
+4. Owner promotes: `update public.profiles set role = 'super_admin' where id = '<uuid>' returning id, role;` and expects exactly one row. Zero rows means a wrong uuid or a failed signup trigger: check the user in Authentication, Users and copy the UID again (docs/11 section 7.1).
 5. Log it in the assignment log in [docs/11 section 6](docs/11-supabase-auth.md) (uuid only, no email or name) in a reviewed session.
 6. The person opens `/agents/`. Each new sign-in asks for a code, and each Approve asks for a fresh code (valid 10 minutes). Lost authenticator: docs/11 section 9.
 
@@ -156,4 +156,4 @@ docs.netlify.com was not reachable while this was built, so these come from pack
 
 ## The agent team
 
-Agents are defined in `.claude/agents/` with playbooks in `.claude/skills/`; each has a knowledge folder in `knowledge/<name>/`. Roster: [docs/expert-roster.md](docs/expert-roster.md). Changes to `.claude/**`, `netlify/**`, `netlify.toml`, `.github/**`, `package.json` and `public/sw.js` are made only in reviewed sessions, never through Console Approve.
+Agents are defined in `.claude/agents/` with playbooks in `.claude/skills/`; each has a knowledge folder in `knowledge/<name>/`. Roster: [docs/expert-roster.md](docs/expert-roster.md). Changes to `.claude/**`, `netlify/**`, `supabase/**`, `netlify.toml`, `.github/**`, `package.json`, `public/sw.js`, `src/app/**` and `src/pages/home/**` are made only in reviewed sessions, never through Console Approve.
