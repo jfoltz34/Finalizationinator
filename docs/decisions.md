@@ -75,7 +75,7 @@ Decisions made by the project lead. Agents build against these; changing one nee
 | D. **`public.profiles.role`, read live** through PostgREST with the user's own JWT | Demotion is immediate; RLS limits the read to the caller's own row; no secret key | One extra round trip per request |
 
 **Decision:** Option D, plus per-request checks and MFA.
-- Roles are `user` (default) and `super_admin`. Migration `supabase/migrations/20261212000000_profiles.sql` (written, **not applied** by the team): `public.profiles(id uuid primary key references auth.users on delete cascade, role text not null default 'user' check (role in ('user','super_admin')), created_at timestamptz not null default now())`; RLS on; one `SELECT` policy to `authenticated` using `(select auth.uid()) = id`; `revoke insert, update, delete on public.profiles from anon, authenticated`; an `after insert on auth.users` trigger calls a `security definer set search_path = ''` function that inserts `(new.id)` only and ignores all metadata.
+- Roles are `user` (default) and `super_admin`. Migration `supabase/migrations/20261212000000_profiles.sql` (written, **not applied** by the team): `public.profiles(id uuid primary key references auth.users on delete cascade, role text not null default 'user' check (role in ('user','super_admin')), created_at timestamptz not null default now())`; RLS on; one `SELECT` policy to `authenticated` using `(select auth.uid()) = id`; `revoke all on public.profiles from public, anon, authenticated`, then `grant select on public.profiles to authenticated` (revoke **all**, not just insert/update/delete: RLS does not apply to `TRUNCATE`, so only the missing privilege stops it; R1/B1); an `after insert on auth.users` trigger calls a `security definer set search_path = ''` function that inserts `(new.id)` only and ignores all metadata.
 - `super_admin` is granted **only** by the owner in the Supabase SQL editor (`update public.profiles set role = 'super_admin' where id = '<uuid>'`) and written in the assignment log in `docs/11-supabase-auth.md` (uuid, date, by whom; no email). The app has no "promote" endpoint.
 - **Every** Function except `GET /api/health` calls `requireUser(req)` and then `requireRole(...)` on every request ([13 §5](13-app-contract.md)). The role is never taken from JWT claims or metadata. `401` = missing or bad token; `403` = wrong role or AAL.
 - Console endpoints (`/api/agents*`, `/api/jobs*`, `/api/proposals*`, `/api/audit`) need `super_admin` **and** `aal2` (TOTP verified in this session). `/api/me` needs any signed-in user.
@@ -87,7 +87,7 @@ Decisions made by the project lead. Agents build against these; changing one nee
 **Consequences**
 - Easier: demoting or deleting a user takes effect on their next request; a stolen password alone can't use the console (TOTP needed); every approval names a person.
 - Harder: one PostgREST read (plus JWKS or getUser) per request adds latency, which counts against the step time budget (ADR-002). JWKS is cached in memory (≤ 10 min, the Supabase edge cache time); the role is never cached.
-- The first `super_admin` cannot use the console until the owner promotes them and they enrol TOTP (D7). Losing the authenticator needs the owner (unenrol the factor in the dashboard, or the audited break-glass).
+- The first `super_admin` cannot use the console until they enrol TOTP and the owner then promotes them (D7: enrol first, promote second). Losing the authenticator needs the owner (unenrol the factor in the dashboard, or the audited break-glass).
 - If the migration is not applied, the profile read fails and every console request returns 403 (fail closed); `/api/me` reports role `user`.
 - Fitness functions: auth tests prove that a demoted admin gets 403, an `aal1` admin gets 403 on console routes and on Approve even with `REQUIRE_AAL2=false`, `user_metadata.role = "super_admin"` is ignored, and every function file (except health) calls `requireUser` before any other work (grep test).
 - Review one month after the first super_admin is promoted.
@@ -129,7 +129,7 @@ Source: Supabase "JSON Web Token (JWT)" guide, https://supabase.com/docs/guides/
 ## Lead decisions: defaults until the lead decides (2026-12-12)
 These are the build's working decisions. Rows marked **Decided** were settled by the lead (relayed by the orchestrator). The rest are **Default until the lead decides**; changing one needs only the change named, unless it says "new ADR".
 
-Numbering: D1–D7 come from the orchestrator's plan §5. D8–D11 are the open decisions in docs/07 §11, now decided. The plan's own D8–D11 (page HTML, `GITHUB_REPO`, setup, spend) are renumbered **D12–D15** here so the IDs don't collide. [12](12-build-plan.md) §6 has the mapping.
+Numbering: D1–D7 come from the orchestrator's plan §5. D16–D23 are the orchestrator's wave-2 decisions (from the B1, B2, B3 and C1 hand-offs). D8–D11 are the open decisions in docs/07 §11, now decided. The plan's own D8–D11 (page HTML, `GITHUB_REPO`, setup, spend) are renumbered **D12–D15** here so the IDs don't collide. [12](12-build-plan.md) §6 has the mapping.
 
 | # | Topic | Decision or default | To change |
 |---|---|---|---|
@@ -139,7 +139,7 @@ Numbering: D1–D7 come from the orchestrator's plan §5. D8–D11 are the open 
 | D4 | MFA | **Decided:** enforced from day one; `REQUIRE_AAL2=true`; `false` only as an audited break-glass that never unlocks Approve (ADR-005) | new ADR |
 | D5 | CAPTCHA | Default until the lead decides: off at launch (Supabase rate limits + email confirmation) | Turnstile needs a CSP change and a security review |
 | D6 | Deploy Previews | Default until the lead decides: not in the Supabase redirect allow-list; sign-in works on production and localhost only; Approve refuses outside production | dashboard + security review |
-| D7 | First super_admin | Default until the lead decides: the lead's account, promoted by the owner in the SQL editor after first sign-in and TOTP enrolment; logged in the docs/11 assignment log (uuid only) | — |
+| D7 | First super_admin | **Decided (order, see D18):** the lead's account. The lead signs in and **enrols and verifies TOTP first**; only then does the owner promote the account in the SQL editor (SEC-AUTH-10); logged in the docs/11 assignment log (uuid only) | — |
 | D8 | Step-up TOTP at Approve (docs/07 SEC-APPR-04) | **Decided: adopted.** `amr` `totp` ≤ 10 min old, required on **every** Approve (ADR-005 amendment); `403 step_up_required` | new ADR |
 | D9 | Content-only Approve (drop `src/**`, `public/**` from ALLOW) | **Decided: no.** Keep the baseline ALLOW list (`data/rules/**`, `src/**`, `public/**`, `docs/**`, `tests/**`) with docs/07's DENY list; executable changes are covered by the executable badge, red flags and the D8 step-up | security review |
 | D10 | Sign-up | **Decided: on** (matches D3). A self-registered `user` reaches only static pages and `/api/me` (SEC-AUTH-13) | dashboard |
@@ -148,3 +148,11 @@ Numbering: D1–D7 come from the orchestrator's plan §5. D8–D11 are the open 
 | D13 | `GITHUB_REPO` (plan §5 "D9") | Default until the lead decides: `jfoltz34/Finalizationinator` in production; tests use only the GitHub mock | env var |
 | D14 | Migration and dashboard setup (plan §5 "D10") | Default until the lead decides: performed by the owner from the README and `/guide/`, not by the team; until then sign-in fails cleanly | — |
 | D15 | Claude spend (plan §5 "D11") | Default until the lead decides: set a monthly spend limit in the Claude Console before adding `ANTHROPIC_API_KEY`; agent prompts carry up to ~200 KB of knowledge each (prompt-cached after the first call) | — |
+| D16 | HS256 tokens | **Decided:** stay refused (only ES256/RS256 are accepted, ADR-006). Rotating the project to **asymmetric JWT signing keys** (ES256) is a **hard go-live prerequisite**; with legacy HS256 every request is `401` ([11](11-supabase-auth.md) V8 **[verify on the live project]**) | new ADR |
+| D17 | Sign-out | **Decided:** `signOut({ scope: "global" })`, falling back to `signOut({ scope: "local" })` if the global call fails, so the device is always signed out | front-end change |
+| D18 | First super_admin order | **Decided:** the user enrols and verifies TOTP **before** the owner promotes them (fixes the D7/D14 order text) | runbook change |
+| D19 | Redirect URLs | **Decided:** exact entries only (`https://<site>/auth/?mode=callback`, `…/auth/?mode=reset`, and the same two for `http://localhost:8888`); no `/**` wildcard anywhere (SEC-AUTH-12) | dashboard + security review |
+| D20 | Function time limit | **Decided:** `FUNCTION_TIME_LIMIT_MS` defaults to `26000`; the owner sets it from the real Free-plan synchronous limit **[verify on docs.netlify.com]** (accepted range 2000–900000) | env var |
+| D21 | Origin check in production | **Decided:** the expected origin is `SITE_URL`, a fixed production origin the owner sets in Netlify (`URL` may be build-time only **[verify]**). Missing or unparsable in production → `503 config_error` ([13 §2.5](13-app-contract.md)) | env var |
+| D22 | Claude model fallbacks | **Decided:** no server-side model fallbacks; a refusal or upstream error is reported to the user as is | new ADR |
+| D23 | `anthropic-version` header | **Decided:** `2026-10-21` **[verify against the Claude API docs]** | code change |

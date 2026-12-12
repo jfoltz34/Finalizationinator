@@ -118,3 +118,19 @@ Run axe (zero serious/critical) on every mode and on these states: field error s
 - Google button: accessible name "Continue with Google", not an image alone.
 - Keyboard: tab order matches reading order, Enter submits, no trap; reflow at 320 px and 200 % zoom; reduced motion and forced colours.
 - Callback and loading states use `role="status"`; the page `title` and `h1` change per mode.
+
+## 7. Manual pre-launch checks on the live Supabase project (owner)
+Mocks cannot prove hosted behaviour. These checks V1 to V8 are in [11](11-supabase-auth.md) §10; the owner runs them against the real project with a test account before launch and records the result there. No secret is needed, and none may be pasted anywhere.
+
+| # | Check | Why the mocks are not enough |
+|---|-------|------------------------------|
+| V1 | Re-verifying TOTP in an aal2 session refreshes the `totp` `amr` timestamp | Step-up at Approve depends on it; the mock does it by design |
+| V2 | `GET /auth/v1/user` with a signed-out token returns 403 `session_not_found` | The mock returns that; the app maps it to 401 |
+| V3 | `GET /auth/v1/user` is or is not rate-limited per IP (429 maps to 503) | Shared Netlify IPs |
+| V4 | Redirect `/auth/?mode=callback` + `&code=` is accepted for `http://localhost:8888` | The mock allows it by list |
+| V5 | Unconfirmed-email sign-in error code | UI text is the same either way |
+| V6 | New project still has default `anon`/`authenticated` grants on `public` | Decides whether the revoke leaves TRUNCATE |
+| V7 | Free-plan limits (pausing, paid Auth settings) | Pricing page |
+| V8 | The project signs with an asymmetric key (`alg: ES256`) | With HS256, every API call returns 401 until keys are rotated |
+
+Also manual: Google sign-in end to end, sign-in lockout and email delivery, real-device install and TalkBack/VoiceOver passes (§2), and the Approve flow once against a throwaway branch before the first real Approve.

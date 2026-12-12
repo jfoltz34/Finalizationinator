@@ -207,6 +207,10 @@ async function callbackView() {
   show(heading('Signing you in'), h('p', { role: 'status' }, 'One moment...'));
   const r = await flows.consumeLink();
   const session = r.ok || r.none ? await getSession() : null;
+  if (!session && r.verifierMissing) { // confirmation link opened on another device: the email is confirmed
+    return show(heading('Email confirmed'), h('p', { class: 'msg msg--ok', role: 'status' }, h('span', { class: 'msg__icon', 'aria-hidden': 'true' }, '\u2713'), h('span', {}, 'Email confirmed. Sign in.')),
+      h('p', {}, h('a', { class: 'btn', href: '/auth/?mode=signin' }, 'Sign in')));
+  }
   if (!session) return badLinkView();
   // A recovery code can arrive here when Supabase falls back to the Site URL: it must lead to the
   // new-password form, never straight into a signed-in session (F1).

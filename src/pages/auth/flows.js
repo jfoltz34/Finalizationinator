@@ -75,7 +75,7 @@ let consumed = false; // a code is single-use: never exchange twice
 /**
  * Finish a link that arrived on /auth/: ?code= (PKCE) or ?token_hash&type (email opened elsewhere).
  * `recovery` is true only when THIS call consumed a recovery link (exchange redirectType or verifyOtp type).
- * @returns {Promise<{ok: boolean, none?: boolean, recovery?: boolean}>}
+ * @returns {Promise<{ok: boolean, none?: boolean, recovery?: boolean, verifierMissing?: boolean}>}
  */
 export async function consumeLink() {
   const q = new URLSearchParams(location.search);
@@ -102,7 +102,10 @@ export async function consumeLink() {
     history.replaceState(null, '', `/auth/?mode=${encodeURIComponent(mode)}`);
     if (recovery) setRecoveryPending(true);
   }
-  return { ok: !error, recovery: !error && recovery };
+  // No PKCE verifier here means the link was opened in another browser or device. For a signup
+  // confirmation the email is already confirmed by then, so the page can say so.
+  const verifierMissing = Boolean(error) && (error.name === 'AuthPKCECodeVerifierMissingError' || /code verifier/i.test(error.message ?? ''));
+  return { ok: !error, recovery: !error && recovery, verifierMissing };
 }
 
 /** Where to go after a successful password or Google sign-in. */

@@ -14,7 +14,7 @@
     <div id="site-header" class="site-header"></div>
     <main id="main" class="container prose" tabindex="-1">
       <h1>Step-by-step guide</h1>
-      <p class="lead">From an empty Supabase project to your first approved change. Steps 1 to 6 are done once by the owner; steps 7 to 12 are for every day. Details and the exact settings are in <code>docs/11-supabase-auth.md</code> and <code>docs/04-netlify-architecture.md</code> in the repository.</p>
+      <p class="lead">From an empty Supabase project to your first approved change. Steps 1 to 5 are done once by the owner. Steps 6 to 8 set up the first admin, in that order. Steps 9 to 12 are for every day. Details and the exact settings are in <code>docs/11-supabase-auth.md</code> and <code>docs/04-netlify-architecture.md</code> in the repository.</p>
       <p>Never paste a secret into chat, a commit or a document. Only the project URL and the <em>publishable</em> key are ever used by this app. The Supabase secret and admin keys are never used.</p>
 
       <ol class="guide">
@@ -25,6 +25,7 @@
             <li><strong>Authentication, URL Configuration:</strong> set the Site URL to your production site, and add exactly these redirect URLs: <code>https://&lt;your-site&gt;/auth/?mode=callback</code> and <code>https://&lt;your-site&gt;/auth/?mode=reset</code> (plus the same two on <code>http://localhost:8888</code> for local work). No wildcards.</li>
             <li><strong>Sign In / Providers:</strong> email on with <em>Confirm email</em> on; anonymous sign-ins off; minimum password length 12.</li>
             <li><strong>Multi-Factor:</strong> TOTP enabled.</li>
+            <li><strong>Email Templates:</strong> keep the defaults for Confirm signup and Reset password; do not add user data to them.</li>
             <li><strong>SMTP:</strong> set up custom SMTP before real users arrive; the built-in email service is very limited.</li>
             <li><strong>Settings, JWT Keys:</strong> switch to the new asymmetric (ES256) signing key. With the old shared secret every API call is rejected with 401.</li>
             <li><strong>Settings, API Keys:</strong> copy the project URL and the <em>publishable</em> key for step 4.</li>
@@ -45,6 +46,7 @@
             <li>Builds scope: <code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.</li>
             <li>Functions scope: <code>SUPABASE_URL</code>, <code>SUPABASE_PUBLISHABLE_KEY</code>, the Anthropic API key (set a spend limit in the Claude console), <code>GITHUB_REPO</code> and the GitHub token. The exact variable names are in docs/04 section 5 and <code>.env.example</code>.</li>
             <li>The GitHub token is a fine-grained token: Contents read and write on this repository only, expiring in 90 days or less, set for the production context only.</li>
+            <li>Functions scope, also: <code>SITE_URL</code> (your site's primary address, the one people use to sign in) and <code>FUNCTION_TIME_LIMIT_MS</code> (start with 9000; see docs/04 section 8). Use the primary address only: sign-in and Approve from any other address are refused.</li>
             <li>Also in Netlify: switch Deploy Previews and branch deploys <strong>off</strong>.</li>
           </ul>
         </li>
@@ -57,14 +59,14 @@
           <p>Open <a href="/auth/?mode=signup">Create an account</a> (or use <strong>Continue with Google</strong> on the <a href="/">home page</a>). For email accounts, open the link in the confirmation email in the same browser, then sign in.</p>
         </li>
         <li>
-          <h2>Promote the first super_admin (owner only)</h2>
-          <p>Only the owner can do this, in the Supabase SQL editor, using your user id from <strong>Authentication, Users</strong>:</p>
-          <p><code>update public.profiles set role = 'super_admin' where id = '&lt;your-user-id&gt;' returning id, role;</code></p>
-          <p>It must return exactly one row. Write the change in the assignment log (docs/11 section 6).</p>
+          <h2>Set up two-step verification</h2>
+          <p>Open <a href="/auth/?mode=mfa">Two-step verification</a>. Scan the QR code with an authenticator app, or type the setup key, then enter the 6-digit code. Do this <strong>before</strong> you are promoted, and tell the owner when it is done. The console stays closed until you have done this, and every new sign-in asks for a code. Keep a second way back in (a second device, or the setup key in a password manager).</p>
         </li>
         <li>
-          <h2>Set up two-step verification</h2>
-          <p>Open <a href="/auth/?mode=mfa">Two-step verification</a>. Scan the QR code with an authenticator app, or type the setup key, then enter the 6-digit code. The console stays closed until you have done this, and every new sign-in asks for a code.</p>
+          <h2>Promote the first super_admin (owner only)</h2>
+          <p>Only after the previous step is done. Only the owner can do this, in the Supabase SQL editor, using your user id from <strong>Authentication, Users</strong>:</p>
+          <p><code>update public.profiles set role = 'super_admin' where id = '&lt;your-user-id&gt;' returning id, role;</code></p>
+          <p>It must return exactly one row. Write the change in the assignment log (docs/11 section 6).</p>
         </li>
         <li>
           <h2>Chat with an agent</h2>

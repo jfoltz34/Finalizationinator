@@ -160,6 +160,7 @@ The full table is in [decisions.md](decisions.md) ("Lead decisions"). Summary:
 | D13 | `GITHUB_REPO=jfoltz34/Finalizationinator`; tests use mocks only | Default |
 | D14 | The owner applies the migration and dashboard setup | Default |
 | D15 | Claude Console spend limit before adding the key | Default |
+| D16–D23 | Wave-2 decisions: HS256 refused and asymmetric keys required for go-live; global sign-out with local fallback; TOTP before promotion; exact redirect URLs; `FUNCTION_TIME_LIMIT_MS` default 26000; `SITE_URL` as the production origin; no model fallbacks; `anthropic-version` 2026-10-21 (full text in [decisions](decisions.md)) | Decided |
 
 **Numbering map:** the orchestrator's plan §5 used D8–D11 for page HTML, `GITHUB_REPO`, setup and spend. docs/07 §11 used D8–D11 for step-up, content-only Approve, sign-up and leaked-password protection, and the lead answered with those numbers. To keep the lead's numbers, the plan's four are now **D12–D15**.
 

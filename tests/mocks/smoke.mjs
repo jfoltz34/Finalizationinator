@@ -107,7 +107,8 @@ test("signUp needs confirmation; recover is always 200; sign-out kills the sessi
   const tok = (await s.auth.getSession()).data.session.access_token;
   assert.equal((await fetch(`${m.supabase.url}/auth/v1/user`, { headers: { apikey: PUB, authorization: `Bearer ${tok}` } })).status, 200);
   await s.auth.signOut();
-  assert.equal((await fetch(`${m.supabase.url}/auth/v1/user`, { headers: { apikey: PUB, authorization: `Bearer ${tok}` } })).status, 401);
+  const after = await fetch(`${m.supabase.url}/auth/v1/user`, { headers: { apikey: PUB, authorization: `Bearer ${tok}` } });
+  assert.equal(after.status, 403); assert.equal((await after.json()).error_code, "session_not_found");
 });
 
 test("Anthropic mock streams SSE, scripts propose_changes, records cache_control", async () => {

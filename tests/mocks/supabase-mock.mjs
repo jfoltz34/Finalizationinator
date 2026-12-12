@@ -211,8 +211,10 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     }
 
     if (p === "/auth/v1/user") {
-      const b = bearer(req, { requireSession: true });
-      if (!b?.claims) return authError(res, 401, b ? "session_not_found" : "bad_jwt", "invalid JWT: unable to parse or verify signature");
+      const b = bearer(req); // signature, iss, aud, exp
+      if (!b?.claims) return authError(res, 401, "bad_jwt", "invalid JWT: unable to parse or verify signature");
+      // a validly signed token whose session was signed out: 403 session_not_found (error reference; live check V2 in docs/11 §10)
+      if (!state.sessions.has(b.claims.session_id)) return authError(res, 403, "session_not_found", "Session from session_id claim in JWT does not exist");
       const u = state.users.get(b.claims.sub); if (!u) return authError(res, 403, "user_not_found", "User from sub claim in JWT does not exist");
       if (req.method === "GET") return sendJson(res, 200, userJson(u));
       if (req.method === "PUT") {

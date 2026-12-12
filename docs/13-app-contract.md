@@ -8,7 +8,7 @@ Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward
 
 **Version 2 (2026-12-12).** Changes from version 1, all to match docs/07 and the lead's decisions:
 - Error codes: `unauthorized` (was `unauthenticated`); new `step_up_required`, `410 expired`, `428 confirm_required`, `approve_disabled_in_context` (was `forbidden_context`), `not_pending`, `invalid`, `config_error`.
-- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); §5 aligned with B2's code (own JWKS cache + `createLocalJWKSet`, `HttpError` without parameter properties, `setAuditSink`, `config.mts` exports, `is_anonymous` → 401); `next` may be `/agents/?agent=<name>` (§1.2); password minimum 12 (§1.2); any non-200 profiles read → `503 auth_unavailable` (§5).
+- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); §2.5 production origin from `SITE_URL`; `FUNCTION_TIME_LIMIT_MS` and `SITE_URL` in §8; break-glass audit failure → 503 `audit_unavailable`; §5 aligned with B2's code (own JWKS cache + `createLocalJWKSet`, `HttpError` without parameter properties, `setAuditSink`, `config.mts` exports, `is_anonymous` → 401); `next` may be `/agents/?agent=<name>` (§1.2); password minimum 12 (§1.2); any non-200 profiles read → `503 auth_unavailable` (§5).
 - `contentHash` is `"sha256:<hex>"` over `{path, mode, content}` (SEC-PATH-04).
 - `/api/me` and `/api/health` bodies are narrower.
 - Blobs keys use the `${ctx}:` prefix (SEC-CTX-01); audit event names come from SEC-AUD-02.
@@ -50,7 +50,7 @@ Vite 8 multi-page app, vanilla JS ES modules, output `dist/`. Shared code in `sr
 - Client: `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })` in `src/app/supabase.js`. Sessions persist in `localStorage` (supabase-js default).
 - **`next`** is honoured only if it exactly equals one of `/`, `/agents/`, `/how-it-works/`, `/resources/`, `/guide/`, **or** has the form `/agents/?agent=<name>` where `<name>` matches `^[a-z0-9]+(-[a-z0-9]+)*$` and nothing else follows (no other query parameter, no `#`, no extra path; orchestrator decision 2026-12-12, SEC-AUTH-11). Check the whole string with one anchored pattern, `^/agents/\?agent=[a-z0-9]+(-[a-z0-9]+)*$`; don't parse and rebuild it. Anything else becomes `/`. `redirectTo`/`emailRedirectTo` are always `location.origin` plus a fixed path, never built from a parameter.
 - Sign-in failure text, used verbatim by the front end for every sign-in failure: "Email or password is incorrect." Sign-up and reset text: "If that address can be used, we've sent an email." (no account enumeration). `error`/`error_description` from a redirect are shown with `textContent`, ≤ 200 chars.
-- Redirect URLs the owner allows in Supabase: exactly `https://<site>/auth/?mode=callback` and `https://<site>/auth/?mode=reset`, plus `http://localhost:8888/**` for dev (D6, SEC-AUTH-12).
+- Redirect URLs the owner allows in Supabase: exactly `https://<site>/auth/?mode=callback` and `https://<site>/auth/?mode=reset`, plus exactly `http://localhost:8888/auth/?mode=callback` and `http://localhost:8888/auth/?mode=reset` for dev. No `/**` wildcard anywhere (D6, D19, SEC-AUTH-12).
 - Other dashboard settings this contract relies on (SEC-AUTH-12, owner-only, docs/11): **minimum password length 12** (SEC-D4 / D11); leaked-password protection off (Pro only, D11); email confirmation on; MFA TOTP on; anonymous sign-ins off. The browser may hint the minimum (`minlength="12"`), but Supabase enforces it.
 
 ### 1.3 `src/app/api.js` (browser → Functions)
@@ -132,11 +132,12 @@ Every non-2xx JSON response is:
 | 502 | `github_auth_failed` | GitHub answered 401 (UI: "GitHub token expired or invalid; ask the owner to rotate it") | SEC-GH-03 |
 | 503 | `config_error` | missing required env, invalid `SUPABASE_JWT_VERIFY`, production `SUPABASE_URL` not the pinned host, a forbidden env name set, non-loopback override outside production | SEC-AUTH-05, SEC-ENV-03..05 |
 | 503 | `auth_unavailable` | JWKS (incl. empty JWKS in `jwks` mode), getUser failed or timed out, or the profiles read returned any non-`200` status (including `401`), a network error or a timeout (fail closed, §5) | SEC-AUTH-05, -06 |
-| 503 | `audit_unavailable` | the `approve_attempt` audit write failed; no commit | SEC-AUD-03 |
+| 503 | `audit_unavailable` | the `approve_attempt` audit write failed (no commit), or the `aal2_break_glass` audit write failed in `requireConsole` (no console access) | SEC-AUD-03 |
 | 504 | `upstream_timeout` | an upstream `AbortSignal.timeout` fired | — |
 
 ### 2.5 Expected origin (SEC-WEB-02)
-- Production: the origin of `URL`. Other contexts: the origin of `DEPLOY_PRIME_URL`, falling back to `URL` **[verify Netlify var semantics]**. Never the `Host` header.
+- Production: the origin of `SITE_URL`, a fixed production origin the owner sets in Netlify (D21; `URL` may be build-time only **[verify]**). `SITE_URL` missing or unparsable in production → `503 config_error` on every POST.
+- Other contexts: the origin of `DEPLOY_PRIME_URL`, falling back to `URL` **[verify Netlify var semantics]**. Never the `Host` header.
 - `http://localhost:8888` is accepted **only when `CONTEXT === "dev"`** (R1). It is never accepted in `production`, `deploy-preview` or `branch-deploy`, even if `URL` or `DEPLOY_PRIME_URL` says so.
 - Local runs set `CONTEXT=dev` and `URL=http://localhost:8888` (the browser origin; the mocks behind it listen on `127.0.0.1`, §8).
 - Compare the full origin string (scheme, host, port).
@@ -507,7 +508,8 @@ export function requireUser(req: Request, opts?: { forceGetUser?: boolean }): Pr
  *  With opts.aal === "aal2": when REQUIRE_AAL2 === "false" (exact string) and !opts.strictAal, an aal1 user passes with breakGlass: true. */
 export function requireRole(user: AuthUser, roles: Role[], opts?: { aal?: "aal2"; strictAal?: boolean }): Promise<{ role: Role; breakGlass: boolean }>;
 
-/** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }); writes the aal2_break_glass audit event when breakGlass is true. */
+/** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }); writes the aal2_break_glass audit event when breakGlass is true.
+ *  If that audit write fails → 503 "audit_unavailable" (fail closed: no console access without the record). */
 export function requireConsole(req: Request): Promise<{ user: AuthUser; role: Role; breakGlass: boolean }>;
 
 /** 403 "step_up_required" unless some amr entry has method "totp" and timestamp >= now - maxAgeSeconds (default 600). */
@@ -692,6 +694,8 @@ Set in Netlify (Site configuration → Environment variables). Secrets are Funct
 | `GITHUB_API_URL` | Functions, test-only | no | `https://api.github.com` | **unset**; same rule as `ANTHROPIC_BASE_URL` | `http://127.0.0.1:54323` |
 | `ALLOW_TEST_APPROVE` | Functions, test-only | no | unset | **never set** | `1` |
 | `CONTEXT`, `URL`, `DEPLOY_PRIME_URL` | Netlify-provided (set them yourself for local runs) | — | — | Netlify's values | `CONTEXT=dev`, `URL=http://localhost:8888` |
+| `SITE_URL` | Functions | yes in production | — | the production origin, e.g. `https://<site>.netlify.app` (D21); missing → `503 config_error` on every POST | unset (dev uses `URL`) |
+| `FUNCTION_TIME_LIMIT_MS` | Functions | no | `26000` | the real Free-plan synchronous limit in ms, set by the owner (D20) **[verify]**; values outside 2000–900000 fall back to the default | unset |
 
 - **Forbidden names** (SEC-ENV-05; gated routes `503 config_error` and the build fails if any is set): `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `APP_PASSWORD_HASH`, `SESSION_SECRET`.
 - `OPENFDA_API_KEY` and `DATAWEB_TOKEN` (docs/02) belong to the data-API proxies, which are not part of this build.

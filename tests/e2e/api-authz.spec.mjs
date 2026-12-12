@@ -94,3 +94,29 @@ test("ABUSE-40: /api/health is public and says nothing about config", async ({ r
   expect((await request.post("/api/health", { headers: { Origin: ORIGIN, "Content-Type": "application/json" }, data: {} })).status()).toBe(405);
 });
 
+
+test("getUser fallback: 403 session_not_found maps to 401, 429 maps to 503 auth_unavailable (jwks unavailable -> auto uses getUser)", async ({ request }) => {
+  await postJson(`${SB}/__test/jwks-mode`, { mode: "error" });
+  const t = await mintToken({ user: "user" });
+  await postJson(`${SB}/__test/force`, { prefix: "/auth/v1/user", status: 403, body: { code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" }, times: 1 });
+  const gone = await request.get("/api/me", { headers: authHeaders(t) });
+  expect(gone.status()).toBe(401);
+  expect((await gone.json()).error).toBe("unauthorized");
+  await postJson(`${SB}/__test/force`, { prefix: "/auth/v1/user", status: 429, body: { code: 429, error_code: "over_request_rate_limit", msg: "rate" }, times: 1 });
+  const limited = await request.get("/api/me", { headers: authHeaders(t) });
+  expect(limited.status()).toBe(503);
+  expect((await limited.json()).error).toBe("auth_unavailable");
+  // and with the JWKS back and the session live, the same token works again
+  await postJson(`${SB}/__test/jwks-mode`, { mode: "error" });
+  expect((await request.get("/api/me", { headers: authHeaders(t) })).status()).toBe(200);
+});
+
+test("a signed-out session: the token still verifies by signature in jwks mode but getUser says 403 session_not_found (mock realism)", async () => {
+  const t = await mintToken({ user: "user" });
+  const ok = await fetch(`${SB}/auth/v1/user`, { headers: { apikey: "x", authorization: `Bearer ${t}` } });
+  expect(ok.status).toBe(200);
+  await fetch(`${SB}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: "x", authorization: `Bearer ${t}` } });
+  const gone = await fetch(`${SB}/auth/v1/user`, { headers: { apikey: "x", authorization: `Bearer ${t}` } });
+  expect(gone.status).toBe(403);
+  expect((await gone.json()).error_code).toBe("session_not_found");
+});
