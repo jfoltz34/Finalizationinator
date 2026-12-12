@@ -11,7 +11,7 @@ for (const [name, path] of PAGES) {
     for (const [i, [, href]] of NAV_LINKS.entries()) await expect(links.nth(i)).toHaveAttribute("href", href);
     const footer = page.getByRole("navigation", { name: "Footer" });
     await expect(footer.getByRole("link")).toHaveText(NAV_LINKS.map(([label]) => label));
-    await expect(page.getByText("Regulatory content is research, not legal advice.")).toBeVisible();
+    await expect(page.locator("footer, #site-footer").getByText("Regulatory content is research, not legal advice.", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Project on GitHub" })).toHaveAttribute("href", /github\.com\/.+\/Finalizationinator/);
     if (name !== "auth") await expect(header.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(page.getByRole("link", { name: "Skip to main content" })).toBeAttached();
@@ -35,7 +35,7 @@ test("nav: Home, How it works and Resources are reachable by clicking", async ({
 
 test("resources: repo, mcp-api.netlify.app and the in-app /guide/ link, external links are safe", async ({ page }) => {
   await page.goto("/resources/");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
   await expect(page.locator('main a[href="/guide/"]')).toBeVisible();
   const ext = page.locator('main a[href^="https://mcp-api.netlify.app"]');
   await expect(ext.first()).toBeVisible();

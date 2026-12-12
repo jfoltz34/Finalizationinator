@@ -22,9 +22,16 @@ export const getJson = async (url) => (await fetch(url)).json();
 export const postJson = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
 export const uniqueEmail = (tag = "e2e") => `${tag}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@test.local`;
 
+/** goto + wait until the page's module has rendered (auth forms re-render after the first session read). */
+export async function open(page, path) {
+  await page.goto(path);
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
 /** Password sign-in through the real form. Leaves the page on whatever the app routes to. */
 export async function signInUi(page, email, password = PASSWORD, next = "") {
-  await page.goto(`/auth/?mode=signin${next}`);
+  await open(page, `/auth/?mode=signin${next}`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

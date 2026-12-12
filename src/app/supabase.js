@@ -26,13 +26,28 @@ export async function getSession() {
   }
 }
 
-/** Sign out locally and on the server, drop console chat history, go home. */
-export async function signOutAndGoHome() {
+/**
+ * End the session. Global scope revokes every session of the user; if that request fails
+ * (network, 5xx), supabase-js keeps the local session, so retry with scope 'local' to be sure this
+ * browser is signed out (R5 F2). Never throws.
+ */
+export async function signOutEverywhere() {
+  if (!supabase) return;
+  let failed = false;
   try {
-    if (supabase) await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    failed = Boolean(error);
   } catch {
-    /* the local session is cleared by supabase-js even when the request fails */
+    failed = true;
   }
+  if (failed) {
+    try { await supabase.auth.signOut({ scope: 'local' }); } catch { /* storage cleared below */ }
+  }
+}
+
+/** Sign out, drop console chat history, go home. */
+export async function signOutAndGoHome() {
+  await signOutEverywhere();
   try {
     sessionStorage.clear(); // chat history lives only in sessionStorage
   } catch {

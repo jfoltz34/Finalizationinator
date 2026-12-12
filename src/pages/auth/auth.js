@@ -1,7 +1,7 @@
 // /auth/?mode=signin|signup|forgot|reset|callback|mfa  (docs/13 §1.2)
 import { boot } from '../../app/boot.js';
 import { h, setChildren, focusHeading } from '../../app/dom.js';
-import { supabase, getSession, signOutAndGoHome } from '../../app/supabase.js';
+import { supabase, getSession, signOutAndGoHome, signOutEverywhere } from '../../app/supabase.js';
 import googleIcon from '../../app/google.svg';
 import * as flows from './flows.js';
 import { MSG, MIN_PASSWORD } from './flows.js';
@@ -35,11 +35,11 @@ function say(el, kind, text) {
     h('span', { class: 'msg__icon', 'aria-hidden': 'true' }, kind === 'error' ? '!' : kind === 'ok' ? '✓' : 'i'),
     h('span', {}, text)));
 }
-function field({ id, label, type = 'text', autocomplete, inputmode, hint, pattern, maxlength }) {
+function field({ id, label, type = 'text', autocomplete, inputmode, hint, pattern, maxlength, minlength }) {
   const hintEl = hint ? h('p', { class: 'field__hint', id: `${id}-hint` }, hint) : null;
   const err = h('p', { class: 'field__error', id: `${id}-error` });
   const input = h('input', {
-    id, name: id, type, autocomplete, inputmode, pattern, maxlength,
+    id, name: id, type, autocomplete, inputmode, pattern, maxlength, minlength,
     'aria-describedby': [hint ? `${id}-hint` : null, `${id}-error`].filter(Boolean).join(' '),
     autocapitalize: 'none', spellcheck: 'false',
   });
@@ -122,7 +122,7 @@ async function signinView() {
 function signupView() {
   const st = status(); topStatus = st;
   const email = field({ id: 'email', label: 'Email', type: 'email', autocomplete: 'email', inputmode: 'email' });
-  const pw = field({ id: 'password', label: 'Password', type: 'password', autocomplete: 'new-password',
+  const pw = field({ id: 'password', label: 'Password', type: 'password', autocomplete: 'new-password', minlength: String(MIN_PASSWORD),
     hint: `At least ${MIN_PASSWORD} characters. Password managers and paste work.` });
   const submit = h('button', { type: 'submit', class: 'btn' }, 'Create account');
   const form = h('form', { novalidate: true, class: 'form' }, email.wrap, pw.wrap, submit);
@@ -138,7 +138,7 @@ function signupView() {
     const kind = flows.errorKind(error);
     if (kind === 'weak_password') { busy(form, submit, false); pw.setError('Choose a stronger password.'); say(st, 'error', 'Choose a stronger password.'); pw.input.focus(); return; }
     if (kind === 'retry') { busy(form, submit, false); say(st, 'error', MSG.retry); return; }
-    // Same message whether or not the address already exists.
+    // 'neutral' (email send limit) and success look identical. Same message whether or not the address already exists.
     show(heading('Check your email'), h('p', { class: 'msg msg--ok', role: 'status' }, h('span', {}, MSG.neutral)),
       h('p', {}, link('Back to sign in', `/auth/?mode=signin${qNext}`)));
   });
@@ -169,11 +169,9 @@ function badLinkView() {
     h('p', { class: 'links' }, link('Sign in', '/auth/?mode=signin'), ' ', link('Reset your password', '/auth/?mode=forgot')));
 }
 
-async function resetView() {
-  const r = await flows.consumeLink();
-  if (!r.ok && !(await getSession())) return badLinkView();
+function resetForm() {
   const st = status(); topStatus = st;
-  const pw = field({ id: 'password', label: 'New password', type: 'password', autocomplete: 'new-password',
+  const pw = field({ id: 'password', label: 'New password', type: 'password', autocomplete: 'new-password', minlength: String(MIN_PASSWORD),
     hint: `At least ${MIN_PASSWORD} characters.` });
   const submit = h('button', { type: 'submit', class: 'btn' }, 'Update password');
   const form = h('form', { novalidate: true, class: 'form' }, pw.wrap, submit);
@@ -184,14 +182,25 @@ async function resetView() {
     const { error } = await supabase.auth.updateUser({ password: pw.input.value });
     if (error) {
       busy(form, submit, false);
-      const weak = flows.errorKind(error) === 'weak_password';
-      say(st, 'error', weak ? 'Choose a stronger password.' : MSG.retry);
+      // MFA users must be at aal2 to change the password: verify, then come back here (F5).
+      if (error.code === 'insufficient_aal' || /aal2/i.test(error.message ?? '')) return go('/auth/?mode=mfa');
+      say(st, 'error', flows.errorKind(error) === 'weak_password' ? 'Choose a stronger password.' : MSG.retry);
       return;
     }
-    await supabase.auth.signOut({ scope: 'local' });
+    flows.setRecoveryPending(false);
+    await signOutEverywhere(); // global, falls back to local (F6)
     go('/auth/?mode=signin&reset=1');
   });
   show(heading('Choose a new password'), form, st);
+}
+
+async function resetView() {
+  const r = await flows.consumeLink();
+  const session = await getSession();
+  // The form needs a recovery link consumed on this load, or one pending (return from MFA). F7.
+  if (r.recovery || (r.none && flows.recoveryPending() && session)) return resetForm();
+  if (r.ok && session) return go(await flows.routeAfterSignIn(next ?? flows.recallNext())); // a non-recovery code
+  return badLinkView();
 }
 
 async function callbackView() {
@@ -199,13 +208,16 @@ async function callbackView() {
   const r = await flows.consumeLink();
   const session = r.ok || r.none ? await getSession() : null;
   if (!session) return badLinkView();
+  // A recovery code can arrive here when Supabase falls back to the Site URL: it must lead to the
+  // new-password form, never straight into a signed-in session (F1).
+  if (r.recovery) return resetForm();
   go(await flows.routeAfterSignIn(next ?? flows.recallNext()));
 }
 
 async function mfaView() {
   const session = await getSession();
-  if (!session) return go(`/auth/?mode=signin&next=${encodeURIComponent(location.pathname + location.search)}`);
-  const target = next ?? '/agents/';
+  if (!session) return go('/auth/?mode=signin' + qNext);
+  const target = flows.recoveryPending() ? '/auth/?mode=reset' : (next ?? '/agents/');
   const t = await flows.listTotp();
   if (t.error) return show(heading('Two-step verification'), h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, MSG.retry)));
 

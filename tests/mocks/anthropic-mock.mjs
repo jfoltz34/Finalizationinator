@@ -9,7 +9,7 @@
 //   3. last message is a tool_result -> a short text "Done." reply
 //   4. otherwise a short text reply that echoes the first 60 chars of the prompt
 // Step shapes: { text } | { blocks:[{type:'text',text}|{type:'tool_use',name,input}], stop_reason? } |
-//   { propose:{files,message,rationale} } | { status, body, headers } | { streamError:true } | { chunkDelayMs, delayMs }
+//   { propose:{files,message,rationale} } | { status, body, headers } | { streamError:true } | { truncate:true } (stream closes without a terminal event) | { chunkDelayMs, delayMs }
 import crypto from "node:crypto";
 import { readBody, sendJson, listen, isMain } from "./http-util.mjs";
 
@@ -110,6 +110,7 @@ export async function startAnthropicMock({ port = Number(process.env.ANTHROPIC_M
     const usage = { input_tokens: 10, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     if (rec.systemHasCacheControl) { if (state.cacheSeen.has(sysHash)) usage.cache_read_input_tokens = sysTokens; else { state.cacheSeen.add(sysHash); usage.cache_creation_input_tokens = sysTokens; } }
     rec.usage = usage;
+    rec.samplingParams = ["temperature", "top_p", "top_k"].filter((k) => k in (body ?? {})); // current models reject these; tests assert []
 
     const message = { id: `msg_${crypto.randomBytes(6).toString("hex")}`, type: "message", role: "assistant", model: body.model, content: blocks.map((b) => (b.type === "tool_use" && !b.id ? { ...b, id: tool(b.name, b.input).id } : b)), stop_reason, stop_sequence: null, usage };
     if (!rec.stream) return sendJson(res, 200, message, { "request-id": "req_mock" });
@@ -131,6 +132,7 @@ export async function startAnthropicMock({ port = Number(process.env.ANTHROPIC_M
       ev("content_block_stop", { index: i });
       if (step.streamError && i === 0) { ev("error", { error: { type: "overloaded_error", message: "Overloaded" } }); return res.end(); }
     }
+    if (step.truncate) return res.end(); // connection ends with no message_delta/message_stop (no terminal event)
     ev("message_delta", { delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } });
     ev("message_stop", {});
     res.end();

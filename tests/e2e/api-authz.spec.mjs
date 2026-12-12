@@ -57,12 +57,21 @@ test("ABUSE-10: role comes from the profiles row, not from token metadata or a l
   expect((await (await request.get("/api/me", { headers: authHeaders(t) })).json()).role).toBe("user"); // same token, fresh read
 });
 
-test("ABUSE-15: profile row missing or the profile read failing fails closed", async ({ request }) => {
+test("ABUSE-15: profile read 500 or 401 is 503 auth_unavailable; 0 or 2 rows is 403 forbidden_role", async ({ request }) => {
   const t = await mintToken({ user: "user" });
   await postJson(`${SB}/__test/force`, { prefix: "/rest/v1/profiles", status: 500, body: { message: "boom" }, times: 1 });
   expect((await request.get("/api/me", { headers: authHeaders(t) })).status()).toBe(503);
-  await postJson(`${SB}/__test/force`, { prefix: "/rest/v1/profiles", status: 200, body: [], times: 1 });
-  expect((await request.get("/api/me", { headers: authHeaders(t) })).status()).toBe(403);
+  await postJson(`${SB}/__test/force`, { prefix: "/rest/v1/profiles", status: 401, body: { code: "PGRST301", message: "JWT invalid" }, times: 1 });
+  const unauth = await request.get("/api/me", { headers: authHeaders(t) });
+  expect(unauth.status()).toBe(503);
+  expect((await unauth.json()).error).toBe("auth_unavailable");
+  const row = (id) => ({ id, role: "super_admin", created_at: "2026-01-01T00:00:00Z" });
+  for (const body of [[], [row(USER_ID), row(ADMIN_ID)]]) { // 0 rows, 2 rows
+    await postJson(`${SB}/__test/force`, { prefix: "/rest/v1/profiles", status: 200, body, times: 1 });
+    const r = await request.get("/api/me", { headers: authHeaders(t) });
+    expect(r.status(), JSON.stringify(body).slice(0, 20)).toBe(403);
+    expect((await r.json()).error).toBe("forbidden_role");
+  }
 });
 
 test("ABUSE-20/39: API responses are no-store, nosniff, carry X-Request-Id and have no CORS headers, also on errors", async ({ request }) => {
@@ -71,7 +80,7 @@ test("ABUSE-20/39: API responses are no-store, nosniff, carry X-Request-Id and h
     const h = r.headers();
     expect(h["cache-control"], path).toMatch(/no-store/);
     expect(h["x-content-type-options"], path).toBe("nosniff");
-    expect(h["x-request-id"], path).toBeTruthy();
+    expect.soft(h["x-request-id"], `${path} X-Request-Id (docs/13 §2.1)`).toBeTruthy();
     expect(Object.keys(h).filter((k) => k.startsWith("access-control-")), path).toEqual([]);
   }
 });
@@ -85,20 +94,3 @@ test("ABUSE-40: /api/health is public and says nothing about config", async ({ r
   expect((await request.post("/api/health", { headers: { Origin: ORIGIN, "Content-Type": "application/json" }, data: {} })).status()).toBe(405);
 });
 
-test("ABUSE-19: a POST with a foreign, missing or null Origin, cross-site fetch metadata or wrong content type is refused", async ({ request }) => {
-  const t = await mintToken({ user: "admin", aal: "aal2" });
-  const url = "/api/proposals/prp_00000000000000000000000000/reject";
-  const attempts = [
-    ["foreign origin", { Origin: "https://evil.example" }, 403],
-    ["null origin", { Origin: "null" }, 403],
-    ["cross-site", { "Sec-Fetch-Site": "cross-site" }, 403],
-    ["text/plain", { "Content-Type": "text/plain" }, 415],
-    ["form", { "Content-Type": "application/x-www-form-urlencoded" }, 415],
-  ];
-  for (const [label, extra, status] of attempts) {
-    const r = await request.post(url, { headers: postHeaders(t, extra), data: "{}" });
-    expect(r.status(), label).toBe(status);
-  }
-  const noOrigin = { ...postHeaders(t) }; delete noOrigin.Origin;
-  expect((await request.post(url, { headers: noOrigin, data: "{}" })).status(), "no origin").toBe(403);
-});

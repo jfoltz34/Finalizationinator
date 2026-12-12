@@ -3,6 +3,7 @@
 //   403 other -> "not allowed".   429 -> retry time.   other non-2xx -> generic text + requestId.
 // Never caches responses and never logs tokens.
 import { supabase } from './supabase.js';
+import { safeNext } from '../pages/auth/next.js';
 
 export class ApiError extends Error {
   /** @param {number} status @param {string} code @param {string|null} requestId @param {number|null} retryAfter */
@@ -16,15 +17,31 @@ export class ApiError extends Error {
   }
 }
 
+const BY_CODE = {
+  step_up_required: 'Enter a fresh code from your authenticator app to approve.',
+  mfa_required: 'Two-step verification is required for this.',
+  confirm_required: 'This change has security flags. Confirm that you reviewed them.',
+  hash_mismatch: 'The proposal changed after you opened it. Reload it and review again.',
+  not_pending: 'This proposal was already decided or is being approved.',
+  expired: 'This proposal expired. Ask the agent to propose it again.',
+  stale: 'The live code changed since this proposal was made. Ask the agent to propose it again.',
+  invalid: 'This proposal no longer passes the safety checks.',
+  commit_busy: 'Another approval is running. Try again in a few seconds.',
+  approve_disabled_in_context: 'Approve is switched off in this environment.',
+  github_auth_failed: 'GitHub token expired or invalid; ask the owner to rotate it.',
+  audit_unavailable: 'The audit log is unavailable, so nothing was committed. Try again shortly.',
+  auth_unavailable: 'Sign-in checks are unavailable. Try again shortly.',
+  job_busy: 'This task is busy. Retrying...',
+  job_finished: 'This task has finished.',
+  step_mismatch: 'This task moved on in another tab. Reloading it.',
+};
+
 /** Friendly text for an ApiError (or any error). Never shows server internals. */
 export function describeError(err) {
   if (!(err instanceof ApiError)) return 'Something went wrong. Check your connection and try again.';
+  if (BY_CODE[err.code]) return BY_CODE[err.code];
   if (err.status === 401) return 'Please sign in again.';
-  if (err.status === 403) {
-    return err.code === 'mfa_required'
-      ? 'Two-step verification is required for this.'
-      : "You're not allowed to do this.";
-  }
+  if (err.status === 403) return "You're not allowed to do this.";
   if (err.status === 429) {
     return err.retryAfter
       ? `Too many requests. Try again in ${err.retryAfter} seconds.`
@@ -39,12 +56,17 @@ function currentPath() {
   return location.pathname + location.search;
 }
 
+// `next` must be on the allow-list (SEC-AUTH-11); anything else is dropped.
+const withNext = (base, next) => {
+  const ok = safeNext(next);
+  return ok ? `${base}&next=${encodeURIComponent(ok)}` : base;
+};
 export function signInUrl(next = currentPath()) {
-  return `/auth/?mode=signin&next=${encodeURIComponent(next)}`;
+  return withNext('/auth/?mode=signin', next);
 }
 
 export function mfaUrl(next = currentPath()) {
-  return `/auth/?mode=mfa&next=${encodeURIComponent(next)}`;
+  return withNext('/auth/?mode=mfa', next);
 }
 
 async function accessToken() {

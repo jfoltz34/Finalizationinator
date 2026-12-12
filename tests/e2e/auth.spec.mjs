@@ -1,10 +1,10 @@
 // Sign-up, sign-in, sign-out, forgot/reset, Google PKCE, open redirects, enumeration (docs/13 §1.2; ABUSE-16..18).
 import { test, expect } from "@playwright/test";
-import { SB, PASSWORD, signInUi, uniqueEmail, getJson, postJson, ORIGIN } from "./helpers.mjs";
+import { open, SB, PASSWORD, signInUi, uniqueEmail, getJson, postJson, ORIGIN } from "./helpers.mjs";
 
 test("sign up -> neutral message -> confirm (mock) -> sign in -> account shows email -> sign out", async ({ page }) => {
   const email = uniqueEmail("signup");
-  await page.goto("/auth/?mode=signup");
+  await open(page, "/auth/?mode=signup");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("Another-Pass-1!");
   await page.getByRole("button", { name: "Create account" }).click();
@@ -42,7 +42,7 @@ test("sign in: wrong password and unknown email give the same generic message (A
 test("sign up with an existing email shows the same neutral message as a new one (ABUSE-18)", async ({ page }) => {
   const texts = [];
   for (const email of ["user@test.local", uniqueEmail("enum")]) {
-    await page.goto("/auth/?mode=signup");
+    await open(page, "/auth/?mode=signup");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill("Another-Pass-1!");
     await page.getByRole("button", { name: "Create account" }).click();
@@ -58,7 +58,7 @@ test("forgot -> neutral message for known and unknown email -> reset link -> new
   await postJson(`${SB}/__test/confirm`, { email });
   const seen = [];
   for (const e of ["nobody-at-all@test.local", email]) {
-    await page.goto("/auth/?mode=forgot");
+    await open(page, "/auth/?mode=forgot");
     await page.getByLabel("Email").fill(e);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
@@ -69,7 +69,7 @@ test("forgot -> neutral message for known and unknown email -> reset link -> new
   expect(rec.email).toBe(email);
   expect(rec.redirect_to).toBe(`${ORIGIN}/auth/?mode=reset`);
   expect(rec.code, "mock issued a one-time code for the PKCE challenge").toBeTruthy();
-  await page.goto(`/auth/?mode=reset&code=${rec.code}`);
+  await open(page, `/auth/?mode=reset&code=${rec.code}`);
   await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
   await page.getByLabel("New password").fill("Brand-New-Pass-1!");
   await page.getByRole("button", { name: "Update password" }).click();
@@ -80,12 +80,12 @@ test("forgot -> neutral message for known and unknown email -> reset link -> new
   await signInUi(page, email, "Brand-New-Pass-1!");
   await expect(page).toHaveURL(`${ORIGIN}/`);
   // a used or garbage link is a generic failure
-  await page.goto(`/auth/?mode=reset&code=${rec.code}`);
+  await open(page, `/auth/?mode=reset&code=${rec.code}`);
   await expect(page.getByRole("heading", { name: /didn't work/ })).toBeVisible();
 });
 
 test("Continue with Google: PKCE round trip through the mock, code removed from the URL", async ({ page }) => {
-  await page.goto("/auth/?mode=signin");
+  await open(page, "/auth/?mode=signin");
   const authorize = page.waitForRequest((r) => r.url().startsWith(`${SB}/auth/v1/authorize`));
   await page.getByRole("button", { name: "Continue with Google" }).click();
   const url = new URL((await authorize).url());
@@ -99,7 +99,7 @@ test("Continue with Google: PKCE round trip through the mock, code removed from 
 
 for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)"]) {
   test(`open redirect: next=${bad} stays on the site and lands on / (ABUSE-16)`, async ({ page }) => {
-    await page.goto(`/auth/?mode=signin&next=${encodeURIComponent(bad)}`);
+    await open(page, `/auth/?mode=signin&next=${encodeURIComponent(bad)}`);
     await page.getByLabel("Email").fill("user@test.local");
     await page.getByLabel("Password").fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -115,8 +115,29 @@ test("safe next is honoured after sign-in", async ({ page }) => {
 test("error_description from a redirect is shown as text, never as HTML (ABUSE-21)", async ({ page }) => {
   const dialogs = [];
   page.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss(); });
-  await page.goto(`/auth/?mode=callback&error=access_denied&error_description=${encodeURIComponent("<img src=x onerror=alert(1)>")}`);
+  await open(page, `/auth/?mode=callback&error=access_denied&error_description=${encodeURIComponent("<img src=x onerror=alert(1)>")}`);
   await expect(page.getByRole("heading", { name: /didn't work/ })).toBeVisible();
   expect(await page.locator("main img[src='x']").count()).toBe(0);
   expect(dialogs).toEqual([]);
 });
+
+test("sign-in failure text is exactly the documented wording", async ({ page }) => {
+  await signInUi(page, "user@test.local", "wrong-wrong-1");
+  await expect(page.locator(".msg--error")).toHaveText(/^\W*Email or password is incorrect\.$/); // docs/13 §1.2 (the form may add an icon glyph)
+});
+
+// docs/13 §1.2: next must equal one of the five page paths, or /agents/?agent=<slug> with nothing else (Arden's amendment).
+const NEXT_OK = ["/agents/?agent=a-b", "/resources/", "/guide/"];
+const NEXT_BAD = ["/agents/?agent=A", "/agents/?agent=a&x=1", "/agents/#x", "/resources/#x", "/resources/?x=1", "https://evil.example/agents/", "/agents/?agent=a%0d%0ab", "/agents/?agent=" + "a".repeat(80)];
+for (const n of NEXT_OK) {
+  test(`next ${n} is honoured`, async ({ page }) => {
+    await signInUi(page, "user@test.local", PASSWORD, `&next=${encodeURIComponent(n)}`);
+    await expect(page).toHaveURL(`${ORIGIN}${n}`);
+  });
+}
+for (const n of NEXT_BAD) {
+  test(`next ${n.slice(0, 40)} is dropped: lands on /`, async ({ page }) => {
+    await signInUi(page, "user@test.local", PASSWORD, `&next=${encodeURIComponent(n)}`);
+    await expect(page).toHaveURL(`${ORIGIN}/`);
+  });
+}

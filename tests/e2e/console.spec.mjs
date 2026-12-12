@@ -282,3 +282,66 @@ test("approve outside production without the switch is 403 approve_disabled_in_c
   expect(r.status()).toBe(403);
   expect((await r.json()).error).toBe("approve_disabled_in_context");
 });
+
+test("ABUSE-19 (needs C1): a POST with a foreign, missing or null Origin, cross-site fetch metadata or wrong content type is refused", async ({ request }) => {
+  const t = await mintToken({ user: "admin", aal: "aal2" });
+  const url = "/api/proposals/prp_00000000000000000000000000/reject";
+  const attempts = [
+    ["foreign origin", { Origin: "https://evil.example" }, 403],
+    ["null origin", { Origin: "null" }, 403],
+    ["cross-site", { "Sec-Fetch-Site": "cross-site" }, 403],
+    ["text/plain", { "Content-Type": "text/plain" }, 415],
+    ["form", { "Content-Type": "application/x-www-form-urlencoded" }, 415],
+  ];
+  for (const [label, extra, status] of attempts) {
+    const r = await request.post(url, { headers: postHeaders(t, extra), data: "{}" });
+    expect(r.status(), label).toBe(status);
+  }
+  const noOrigin = { ...postHeaders(t) }; delete noOrigin.Origin;
+  expect((await request.post(url, { headers: noOrigin, data: "{}" })).status(), "no origin").toBe(403);
+});
+
+test("no sampling params (temperature, top_p, top_k) in any request the mock recorded", async ({ request }) => {
+  await chat(request, await adminToken(), "regulatory-affairs-specialist", "Hello");
+  const recs = await getJson(`${ANTH}/__test/requests`);
+  expect(recs.length).toBeGreaterThan(0);
+  for (const r of recs) expect(r.samplingParams).toEqual([]);
+});
+
+test("GitHub PATCH 422 with HEAD unchanged is 502 upstream_error, no retry, no commit; proposal back to pending", async ({ request }) => {
+  const t = await adminToken();
+  const id = await newProposal(request, t);
+  const { contentHash } = await getProposal(request, t, id);
+  await postJson(`${GH}/__test/fault`, { mode: "422-unchanged", times: 5 });
+  const r = await approve(request, t, id, { contentHash });
+  expect(r.status()).toBe(502);
+  expect((await r.json()).error).toBe("upstream_error");
+  const state = await getJson(`${GH}/__test/state`);
+  expect(state.requests.filter((q) => q.method === "PATCH")).toHaveLength(1);
+  expect(await getJson(`${GH}/__test/commits`)).toHaveLength(0);
+});
+
+test("GitHub PATCH times out after the ref moved to our commit: treated as committed, exactly one commit", async ({ request }) => {
+  test.setTimeout(90_000);
+  const t = await adminToken();
+  const id = await newProposal(request, t);
+  const { contentHash } = await getProposal(request, t, id);
+  await postJson(`${GH}/__test/fault`, { mode: "timeout-after-apply", hangMs: 60_000 });
+  const r = await approve(request, t, id, { contentHash });
+  expect(r.status()).toBe(200);
+  expect((await r.json()).status).toBe("committed");
+  expect(await getJson(`${GH}/__test/commits`)).toHaveLength(1);
+});
+
+test("a chat stream that ends with no terminal event shows the upstream_timeout message", async ({ page }) => {
+  await postJson(`${ANTH}/__test/script`, { steps: [{ text: "Partial answer then the connection drops", truncate: true }] });
+  await signInUi(page, "admin@test.local", PASSWORD, "&next=%2Fagents%2F%3Fagent%3Dregulatory-affairs-specialist");
+  await verifyTotpUi(page, TEST_TOTP_SECRET);
+  await page.getByRole("textbox", { name: /message/i }).fill("hi");
+  await page.getByRole("button", { name: /send/i }).click();
+  await expect(page.getByRole("alert").or(page.getByRole("log"))).toContainText(/timed out|upstream_timeout|try again/i);
+});
+
+test("lost lease under the commit lock: the loser gets 409 not_pending and there is exactly one commit", async ({ request }) => {
+  test.skip(true, "needs a fake clock inside the function (lease expiry); cover as a function test in tests/console (agent-console-engineer)");
+});

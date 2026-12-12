@@ -1,6 +1,7 @@
 // Append-only audit events (docs/13 v2 §6.3, docs/07 SEC-AUD-01/-02). One key per event, newest sorts first:
 //   store "audit", key ${ctx}:audit/<13-digit (9999999999999 - epoch ms)>-<requestId>
-// Never stores tokens, keys, emails, passwords, prompt text, file content or request bodies.
+// Never stores tokens, keys, emails, passwords, prompt text, file content or request bodies: data keys are
+// allow-listed per event type (DATA_KEYS below).
 // data.ip is kept ONLY on auth_denied and rate_limited events.
 //
 // writeAudit() also accepts the shape auth.mts sends through its audit hand-off
@@ -32,25 +33,56 @@ const LEGACY: Record<string, string> = {
   "ratelimit.hit": "rate_limited", "proposal.create": "proposal_created", "proposal.commit": "approve_committed",
   "proposal.reject": "proposal_rejected", "job.create": "job_start",
 };
-// Keys that must never reach the audit store even if a caller passes them in data.
-const BANNED_DATA_KEYS = /^(token|jwt|authorization|apikey|api_key|key|secret|password|email|prompt|content|body|messages|text)$/i;
+// Per-type allow-list of data keys (docs/13 §6.3, R3 finding 2). Anything not listed is dropped, so a caller can
+// never smuggle a token, an email, prompt text or file content into the store. Values must be scalars
+// (string ≤ 200 chars, finite number, boolean, null); only the keys in ARRAY_KEYS may hold a short array of strings.
+// `outcome`, `code` and (for IP_TYPES) `ip` are added by cleanData itself.
+const DATA_KEYS: Record<string, readonly string[]> = {
+  auth_denied: [],
+  aal2_break_glass: [],
+  config_error: ["problem", "name"],
+  config_override_ignored: ["name"],
+  forbidden_env_present: ["problem"],
+  rate_limited: ["kind"],
+  chat_start: ["agent", "model"],
+  job_start: ["jobId", "agent", "model"],
+  job_step: ["jobId", "step", "status", "tokens", "inputTokens", "outputTokens"],
+  proposal_created: ["proposalId", "jobId", "source", "agent", "paths", "contentHash", "redFlags", "executable", "files"],
+  approve_attempt: ["proposalId", "contentHash", "paths", "files"],
+  approve_denied: ["proposalId", "stage", "status"],
+  approve_committed: ["proposalId", "commitSha", "paths", "files", "recovered"],
+  proposal_rejected: ["proposalId"],
+};
+const ARRAY_KEYS = new Set(["paths", "redFlags"]);
+const MAX_STR = 200;
+const MAX_ARRAY = 20;
 
-export function auditKeySuffix(requestId: string, now = Date.now()): string {
-  const inv = String(9999999999999 - now).padStart(13, "0");
-  return `${inv}-${requestId}`;
+function scalar(v: unknown): { ok: true; v: string | number | boolean | null } | { ok: false } {
+  if (v === null || typeof v === "boolean") return { ok: true, v };
+  if (typeof v === "number") return Number.isFinite(v) ? { ok: true, v } : { ok: false };
+  if (typeof v === "string") return { ok: true, v: v.slice(0, MAX_STR) };
+  return { ok: false };
 }
 
 function cleanData(e: AuditInput, type: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(e.data ?? {})) {
-    if (BANNED_DATA_KEYS.test(k) || k === "ip") continue;
-    out[k] = v;
+  const allowed = DATA_KEYS[type] ?? [];
+  for (const k of allowed) {
+    if (!e.data || !Object.prototype.hasOwnProperty.call(e.data, k)) continue;
+    const v = e.data[k];
+    if (Array.isArray(v)) {
+      if (!ARRAY_KEYS.has(k)) continue;
+      out[k] = v.filter((x) => typeof x === "string").slice(0, MAX_ARRAY).map((x) => (x as string).slice(0, 80));
+      continue;
+    }
+    const s = scalar(v);
+    if (s.ok) out[k] = s.v;
   }
   if (e.outcome && e.outcome !== "ok") out.outcome = e.outcome;
-  if (e.code) out.code = e.code;
+  const code = e.code ?? (typeof e.data?.code === "string" ? e.data.code : null); // auth.mts sends its problem as data.code
+  if (code) out.code = String(code).slice(0, 64);
   if (e.ip && IP_TYPES.has(type)) out.ip = String(e.ip).slice(0, 64);
-  // Keep each event small; a runaway field is replaced, never truncated mid-JSON.
-  return JSON.stringify(out).length > 4096 ? { code: e.code ?? null, oversized: true } : out;
+  return out;
 }
 
 /** The full §6.3 record. */

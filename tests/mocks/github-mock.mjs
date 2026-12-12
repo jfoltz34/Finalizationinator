@@ -2,7 +2,8 @@
 // Repo test-owner/test-repo, token test-github-token. Test-only: no network, no real repository.
 // Rules enforced like the real API: User-Agent required (403), bad token 401, PATCH ref with force:false must be a
 // fast-forward (else 422 "Update is not a fast forward"), tree entries take sha OR content (not both).
-// Control: /__health, /__test/state, /__test/commits, /__test/reset, /__test/push-other, /__test/rate-limit
+// Control: /__health, /__test/state, /__test/commits, /__test/reset, /__test/push-other, /__test/rate-limit,
+//          /__test/fault {match:"PATCH git/refs/heads/main", mode:"422-unchanged"|"timeout-after-apply", times, hangMs}
 import crypto from "node:crypto";
 import { readBody, sendJson, listen, isMain } from "./http-util.mjs";
 
@@ -28,7 +29,7 @@ export async function startGitHubMock({ port = Number(process.env.GITHUB_MOCK_PO
 
   function reset() {
     state.blobs = new Map(); state.trees = new Map(); state.commits = new Map();
-    state.requests = []; state.created = []; state.rateLimited = false;
+    state.requests = []; state.created = []; state.faults = []; state.rateLimited = false;
     const tree = putTree(Object.entries(files).map(([p, c]) => [p, putBlob(c)]));
     const root = sha1("commit root"); state.commits.set(root, { tree, parents: [], message: "root", author: null });
     state.main = root; state.root = root;
@@ -53,6 +54,7 @@ export async function startGitHubMock({ port = Number(process.env.GITHUB_MOCK_PO
     if (p === "/__test/state") return sendJson(res, 200, { main: state.main, root: state.root, files: filesOnMain(), requests: state.requests });
     if (p === "/__test/commits") { const out = []; for (let s = state.main; s && s !== state.root; s = state.commits.get(s).parents[0]) out.unshift(describeCommit(s)); return sendJson(res, 200, out); }
     if (p === "/__test/reset" && req.method === "POST") { reset(); return sendJson(res, 200, { ok: true, main: state.main }); }
+    if (p === "/__test/fault" && req.method === "POST") { state.faults.push({ match: body.match ?? "PATCH git/refs/heads/main", mode: body.mode, times: body.times ?? 1, hangMs: body.hangMs ?? 30_000 }); return sendJson(res, 200, { faults: state.faults.length }); }
     if (p === "/__test/rate-limit" && req.method === "POST") { state.rateLimited = body?.on !== false; return sendJson(res, 200, { rateLimited: state.rateLimited }); }
     if (p === "/__test/push-other" && req.method === "POST") { // somebody else pushes to main (forces a stale base)
       const t = new Map(state.trees.get(state.commits.get(state.main).tree)); t.set(body.path, putBlob(body.content ?? ""));
@@ -66,6 +68,10 @@ export async function startGitHubMock({ port = Number(process.env.GITHUB_MOCK_PO
     if (auth !== `Bearer ${token}` && auth !== `token ${token}`) return sendJson(res, 401, { message: "Bad credentials" });
     if (state.rateLimited) return sendJson(res, 403, { message: "API rate limit exceeded" }, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 120) });
     if (invalid) return sendJson(res, 400, { message: "Problems parsing JSON" });
+
+    // fault injection: mode "422-unchanged" = 422 with HEAD untouched; "timeout-after-apply" = the update is applied, the response never arrives
+    const fault = state.faults.find((f) => f.times > 0 && f.match === `${req.method} ${p.slice(`/repos/${repo}/`.length)}`);
+    if (fault && fault.mode === "422-unchanged") { fault.times--; return sendJson(res, 422, { message: "Update is not a fast forward" }); }
 
     const prefix = `/repos/${repo}/`;
     if (!p.startsWith(prefix)) return sendJson(res, 404, { message: "Not Found" });
@@ -110,6 +116,7 @@ export async function startGitHubMock({ port = Number(process.env.GITHUB_MOCK_PO
       if (!state.commits.has(body?.sha)) return sendJson(res, 422, { message: "Object does not exist" });
       if (!body.force && !isAncestor(state.main, body.sha)) return sendJson(res, 422, { message: "Update is not a fast forward" });
       state.main = body.sha;
+      if (fault?.mode === "timeout-after-apply") { fault.times--; await new Promise((r) => setTimeout(r, fault.hangMs)); return req.destroy(); }
       return sendJson(res, 200, { ref: "refs/heads/main", object: { sha: body.sha, type: "commit" } });
     }
     if (req.method === "GET" && r.startsWith("contents/")) {

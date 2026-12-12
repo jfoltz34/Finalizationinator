@@ -1,6 +1,7 @@
 // Header and footer for every page (docs/13 §1.1). Built with the DOM API only.
 import { h, setChildren } from './dom.js';
 import { supabase, getSession, signOutAndGoHome } from './supabase.js';
+import { signInUrl } from './api.js';
 
 export const NAV = [
   { key: 'home', label: 'Home', href: '/' },
@@ -19,8 +20,7 @@ function navList(current, label) {
 
 function renderAccount(slot, session) {
   if (!session) {
-    const next = location.pathname + location.search;
-    setChildren(slot, h('a', { class: 'btn btn--small', href: `/auth/?mode=signin&next=${encodeURIComponent(next)}` }, 'Sign in'));
+    setChildren(slot, h('a', { class: 'btn btn--small', href: signInUrl() }, 'Sign in'));
     return;
   }
   setChildren(slot,

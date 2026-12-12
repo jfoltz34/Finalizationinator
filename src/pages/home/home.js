@@ -11,8 +11,13 @@ boot({ current: 'home' });
 // Supabase falls back to the Site URL when a redirect is not allow-listed: forward any stray auth
 // return to /auth/ (constant same-origin path; the code is consumed there, once).
 const q = new URLSearchParams(location.search);
-if (q.has('code') || q.has('token_hash') || q.has('error_description')) {
-  location.replace(`/auth/?mode=callback&${q.toString()}`);
+const h_ = new URLSearchParams(location.hash.replace(/^#/, ''));
+const stray = q.has('code') || q.has('token_hash') || q.has('error_description') || h_.has('error_description');
+if (stray) {
+  const keep = new URLSearchParams();
+  for (const k of ['code', 'token_hash', 'type', 'error', 'error_description']) if (q.has(k)) keep.set(k, q.get(k));
+  const hashPart = h_.has('error') || h_.has('error_description') ? location.hash : '';
+  location.replace(`/auth/?mode=callback&${keep.toString()}${hashPart}`);
 }
 
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -35,7 +40,7 @@ async function renderExperts(session) {
   }
   try {
     const me = await api('/api/me', { redirect: false });
-    if (me?.consoleAccess) {
+    if (me?.role === 'super_admin' && !me.mfaRequired) { // console access (docs/13 §4.2)
       const res = await api('/api/agents', { redirect: false });
       const agents = (res?.agents ?? []).filter((a) => typeof a?.name === 'string' && NAME_RE.test(a.name));
       if (agents.length) setChildren(list, agents.map((a) => expertCard(a.name, a.name, String(a.description ?? ''))));
@@ -73,6 +78,8 @@ async function renderAccountPanel(session) {
     st);
 }
 
-const session = await getSession();
-renderAccountPanel(session);
-renderExperts(session);
+if (!stray) { // after a forward, do nothing else (F11)
+  const session = await getSession();
+  renderAccountPanel(session);
+  renderExperts(session);
+}
