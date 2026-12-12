@@ -15,10 +15,10 @@ Read on: 2026-12-12
 ## Background APIs
 | API | Permission and limits (MDN offline guide) | Web.dev (2022) availability | Our use |
 |---|---|---|---|
-| Background Sync | no prompt; request only while app is open; retries and duration limited by browser | Chromium (Android + desktop) | do not depend on it; iOS has none |
+| Background Sync | no prompt; request only while app is open; retries and duration limited by browser | Chromium (Android + desktop) | do not depend on it; project notes say iOS has none **[verify]** |
 | Background Fetch | needs `background-fetch` permission; browser shows progress | Chromium | not needed |
 | Periodic Background Sync | needs `periodic-background-sync`; frequency tied to how much the user uses the app; may be zero | Chromium | not needed |
-| Push | needs `push` permission; every push must show a user-visible notification | cross-browser varies | out of scope; iOS requirement is in project notes **[verify]** |
+| Push | needs `push` permission; every push must show a user-visible notification | Chromium (web.dev lists Web Push with the others, only on Chromium **as of 2022**) | out of scope; iOS Home-Screen push rule is in project notes **[verify]** |
 
 Browsers may stop an idle worker and restart it for events (MDN), so background work cannot be assumed to run. Our agent jobs therefore use the **browser-driven step loop** (ADR-002) and resume on `visibilitychange`, not worker background sync.
 
