@@ -174,20 +174,25 @@ The full table is in [decisions.md](decisions.md) ("Lead decisions"). Summary:
 - **[verify] Supabase Free plan:** project pausing and the email rate limit.
 - **Residual risk the lead must accept (docs/07 §11):** one human approves an agent's change straight to production (ADR-001).
 
-## 8. As run (E1, 2026-12-12)
-This section records what was actually built and how the waves actually ran. The orchestrator gives the final dispatch ledger in W7; until then the wave record below is the summary. Where §2–§5 and this section differ, **this section is what happened**.
+## 8. As run (final, W7, 2026-12-12)
+This section records what was actually built and how the waves actually ran, from the orchestrator's final dispatch ledger. Where §2–§5 and this section differ, **this section is what happened**.
 
-### 8.1 Waves as run
-| Wave | Tasks | How it ran |
-|---|---|---|
-| A (W1) | A1–A8 | All 8 in one parallel dispatch. A8 needed one fix by its author; A4 got a follow-up routed from A6 |
-| B (W2) | B1–B6, plus R1 and R2 reviews, follow-ups N1 (bundle scan), K1 (service worker fixes from R2) | In parallel. B6 resumed A2's agent; R1 resumed A3. docs/13 v2 landed mid-wave and was routed to B2, B3, C2, C5 |
-| C (W3) | C1–C5, plus reviews R3 (B1–B3), R4 (B3), R5 (B4) | C1 and C2 resumed B3 and B4. C5 started as soon as B4 finished, alongside the end of W2. C3 and C4 started after B1 |
-| D (W4) | D1–D8 peer reviews, read-only | D3, D4 and D8 started early (they depended only on C2); D2, D5, D6 and D7 then ran in parallel; D1 (qa) runs after C5 |
-| W5 | fixes by the original authors | In parallel where files didn't overlap: console fixes (Ezra), page fixes (Felix), docs/11 (Sloane), README (Nova), docs/07 (Quinn), resources (Piper), PWA (Kit), and this E1 record (Arden) |
-| W6, W7 | re-verify, release | Pending at the time of writing |
+### 8.1 Waves, parallelism and verdicts
+| Wave | Ran in parallel | Reviews and verdicts | Hand-offs that shaped the next wave |
+|---|---|---|---|
+| W1 | A1–A8 in one dispatch | — (A8 needed one fix by its author) | A4 follow-up from A6; lead defaults D8–D11 recorded |
+| W2 | B1–B6 with R1 (A2/A3 outputs) and R2 (A4/A5); follow-ups N1 (bundle scan), K1 (service worker), N2/N3 (health, R1 fixes) | R1 security: PASS with fixes. R2 QA: A4 PASS with fixes, A5 FAIL → fixed in K1 | docs/13 v2 landed mid-wave and was routed to B2, B3, C2, C5 and R1; B1 brought D16–D19 |
+| W3 | C1–C5 with R3 (B1–B3), R4 (B3), R5 (B4); C5 started as soon as B4 finished; C3 and C4 after B1 | R3 security: PASS with fixes. R4 API: FAIL, 1 blocking (→ D22, no model fallbacks). R5 auth: FAIL, 13 findings → C2 | N4 brought D20 and D21; the deep-link `next` was allowed and SEC-AUTH-11 amended |
+| W4 | D2–D8 read-only reviews (D3, D4, D8 early, after C2); D1 after C5 | D2 security PASS with fixes (2 medium); D3 iPhone UX PASS with fixes (13); D4 Android UX PASS with fixes (2 blocking); D5 architecture PASS with fixes (2 medium); D6 deploy-ready; D7 auth PASS with findings (1 medium); D8 regulatory PASS with fixes | D24–D27 decided; findings routed to their authors |
+| W5 / W5b | Console fixes (Ezra), page fixes (Felix), docs/11 (Sloane), README (Nova), docs/07 (Quinn), resources (Piper), PWA (Kit), E1 record (Arden) | — | Felix asked for a W6 re-review of the Console UI files |
+| W6 / W6b / W6c | Quinn re-review, Tess D1 runs, Kit, Sloane and Felix follow-ups | Quinn: **PASS** (3 low, all fixed). Tess D1 run 1 FAIL (console e2e not yet enabled), run 2 FAIL (job-step race), final **PASS**: vitest 569/569; e2e with `E2E_CONSOLE=1` desktop 138 pass / 0 fail / 13 skipped, iPhone 13 122/0/29, Pixel 7 120/0/31; console a11y pass. Quinn approved the lock change (95cfd34) | Release gate met |
+| W7 | Release record (this section), commit, push to `main` | — | — |
 
-Review verdicts in W4: D2 security PASS with fixes (2 medium); D4 Android UX PASS with fixes (2 blocking); D5 architecture PASS with fixes (2 medium); D6 deploy-ready on the repo side; D7 auth PASS with findings (1 medium); D8 regulatory PASS with fixes.
+**Incidents (no data reached the live project; the proxy refused every call):**
+1. A full Vitest run made 1 connection attempt to the live Supabase host: Vitest loaded `.env.local` into `import.meta.env` for a front-end test. Fixed by `envDir` in the Vitest config plus a guard test.
+2. An e2e build used `.env.local` and made 3 refused calls to the live host. Fixed by making `start:test` the default Playwright app command, plus a network route guard; reusing an existing server needs `E2E_REUSE=1`.
+
+**Job-step race (found by QA in D1 run 2):** two concurrent steps on the same job both called Claude (12 of 12 probes), because the local Blobs `onlyIfNew` is not atomic. Fixed by an in-process try-lock and by reading the lock back after writing it (docs/13 §6). Interleaved e2e 9/9; security approved. The Approve "both lose" race (0 commits, a retry works) was accepted as safe.
 
 ### 8.2 Plan vs built (deltas)
 | # | Planned | Built | Why / status |
@@ -201,9 +206,9 @@ Review verdicts in W4: D2 security PASS with fixes (2 medium); D4 Android UX PAS
 | 7 | 3 concurrent jobs globally | Active = `queued`/`running` and updated in the last hour | Accepted (D5); docs/13 §2.6 |
 | 8 | token cap per job | Counts input + cache-write + output tokens | Accepted (D5); docs/13 §6.1 |
 | 9 | decisions D1–D15 | D16–D27 added during the build | §6 |
-| 10 | docs/13 v2 | Amended after R1, B2, B1, D2 and D5: R1 fixes, §5 aligned with B2's code, `SITE_URL` origin, exact redirect URLs, D24, D25, D27 (`diff_truncated`), DENY adds `src/app/**` and `src/pages/home/**`, lock-then-re-check for steps | docs/13 change log |
+| 10 | docs/13 v2 | Amended after R1, B2, B1, D2, D5, W5 and W7 (lock read-back, in-process try-lock): R1 fixes, §5 aligned with B2's code, `SITE_URL` origin, exact redirect URLs, D24, D25, D27 (`diff_truncated`), DENY adds `src/app/**` and `src/pages/home/**`, lock-then-re-check for steps | docs/13 change log |
 
-D5 findings and their routing (status after W5 is in the W7 ledger): (1) job step re-check under the lock, agent-console-engineer, medium; (2) Idempotency-Key after a 429; (3) audit list pagination and retention, deferred; (4) `modelIdFor` outside try in chat; (5) health without `X-Request-Id`, resolved in docs/13 §2.1; (6) PATCH-timeout re-read ignores the deadline; (7) docs/11 missing `SITE_URL`, supabase-auth-engineer, medium; (8) guide time-limit text, frontend-engineer; (9) README missing `supabase/**`, done by netlify-engineer in W5; (10) docs/13 updates, done in E1. The reference step example (`knowledge/software-architect/examples/03-step-endpoint-contract`) was fixed the same way as finding 1: 11/11 tests pass, and the two new tests fail on the old handler.
+D5 findings, final status: 1, 2, 4 and 6 fixed by agent-console-engineer in W5 (1 also hardened in W6c); 5 and 10 resolved in docs/13 (E1); 7 fixed in docs/11 (W5); 8 fixed in the guide (W5); 9 fixed in the README (W5); 3 (audit-list pagination and retention) deferred, §8.5. The reference step example (`knowledge/software-architect/examples/03-step-endpoint-contract`) was fixed the same way as finding 1: 11/11 tests pass, and the two new tests fail on the old handler.
 
 ### 8.3 Decisions made during the build
 D16–D27, full text in [decisions.md](decisions.md):
@@ -214,9 +219,15 @@ D16–D27, full text in [decisions.md](decisions.md):
 - D24 trailer check narrowed to known keys. D25 `authfail`: bad-token 401s only, 30 per 10 min per IP, expired tokens excluded.
 - D26 jobs shared among super_admins (accepted risk). D27 truncated diffs cannot be approved (`422 diff_truncated`).
 
-### 8.4 Deferred (not in this release)
+### 8.4 Accepted risks (the lead accepts these at release)
+- One human approves an agent's change straight to production (ADR-001); mitigated by step-up TOTP on every Approve (D8), red flags, the executable badge and the DENY list.
+- Jobs are shared among super_admins (D26).
+- A cross-instance step race can cost one duplicate Claude call, bounded by the step budget; atomicity of live Blobs conditional writes is **[verify]**.
+- Trailer recovery checks `main` HEAD only: if another commit lands on top first, a recovered Approve ends `stale` while its change is on `main` (the audit trail shows the truth).
+
+### 8.5 Deferred (not in this release)
 - Audit-list pagination and retention (D5 finding 3): the list call reads the whole prefix; needs a retention ADR.
-- Material 3 bottom navigation: deferred by design decision D-002 (one header navigation for all platforms, `docs/design/decisions.md`).
+- Material 3 bottom navigation and the iOS tab bar: deferred by design decision D-002 (one header navigation for all platforms, `docs/design/decisions.md`).
 - Supabase live checks V1–V8 (docs/11 §10), done by the owner on the live project; V1 (amr refresh at step-up) and V8 (HS256 still active) block go-live if they fail.
 - The real Netlify Free-plan synchronous limit: the owner reads it after the first deploy, sets `FUNCTION_TIME_LIMIT_MS` and records it in decisions.md (D20).
 - Bundle size: `agents.json` (~925 KB) is bundled into four functions; the Netlify function size limit is **[verify]** (D6).
