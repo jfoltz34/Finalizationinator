@@ -4,10 +4,12 @@ import { totp } from "../mocks/tokens.mjs";
 import { mintToken, resetMocks } from "../setup/mint.mjs";
 
 export { totp, mintToken, resetMocks };
-export const SB = "http://127.0.0.1:54321";
-export const ANTH = "http://127.0.0.1:54322";
-export const GH = "http://127.0.0.1:54323";
-export const ORIGIN = "http://localhost:8888";
+import { TEST_ENV, PORTS, APP_URL } from "../setup/env.test.mjs";
+export const SB = TEST_ENV.SUPABASE_URL;
+export const ANTH = TEST_ENV.ANTHROPIC_BASE_URL;
+export const GH = TEST_ENV.GITHUB_API_URL;
+export const ORIGIN = APP_URL;
+export { PORTS };
 export const PASSWORD = "Test-Password-1!";
 export const ADMIN_ID = "00000000-0000-4000-8000-0000000000b1";
 export const USER_ID = "00000000-0000-4000-8000-0000000000a1";

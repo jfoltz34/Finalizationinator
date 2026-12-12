@@ -2,6 +2,7 @@
 import { test, expect } from "@playwright/test";
 
 test.use({ serviceWorkers: "allow" }); // page errors from the PWA layer count too
+import { SB } from "./helpers.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, symlinkSync, cpSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +20,7 @@ for (const path of ROUTES) {
     expect(csp).not.toMatch(/unsafe-(inline|eval)/);
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("require-trusted-types-for 'script'");
-    expect(csp).toMatch(/connect-src 'self' http:\/\/127\.0\.0\.1:54321/);
+    expect(csp).toContain(`connect-src 'self' ${SB}`);
     expect(h["x-content-type-options"]).toBe("nosniff");
     expect(h["referrer-policy"]).toBe("same-origin");
     expect(await page.locator("script:not([src])").count()).toBe(0);
@@ -58,7 +59,7 @@ test("scan-dist fails on a planted secret and on a doubled CSP, and passes on a 
   cpSync(join(root, "package.json"), join(sandbox, "package.json"));
   mkdirSync(join(sandbox, "src"), { recursive: true }); mkdirSync(join(sandbox, "netlify/functions"), { recursive: true });
   symlinkSync(join(root, "node_modules"), join(sandbox, "node_modules"));
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, VITE_SUPABASE_URL: "http://127.0.0.1:54321", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_TEST_ONLY", SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_TEST_ONLY" };
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, VITE_SUPABASE_URL: SB, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_TEST_ONLY", SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_TEST_ONLY" };
   const run = () => spawnSync(process.execPath, [join(sandbox, "scripts/scan-dist.mjs")], { cwd: sandbox, env, encoding: "utf8" });
 
   const clean = run();

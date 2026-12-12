@@ -1,5 +1,6 @@
 // Smoke: runner + build + headers + service worker + one page in each project. Mocks run on 54321-54323.
 import { test, expect } from "@playwright/test";
+import { SB } from "./helpers.mjs";
 
 test.use({ serviceWorkers: "allow" }); // the config blocks service workers elsewhere (the first-claim reload would race the other specs)
 
@@ -15,7 +16,7 @@ test("home loads with CSP, nosniff and a test-build connect-src for the Supabase
   const csp = res.headers()["content-security-policy"];
   expect(csp).toBeTruthy();
   expect(csp).toContain("script-src 'self'");
-  expect(csp).toContain("connect-src 'self' http://127.0.0.1:54321");
+  expect(csp).toContain(`connect-src 'self' ${SB}`);
   expect(res.headers()["x-content-type-options"]).toBe("nosniff");
   await expect(page).toHaveTitle(/.+/);
   await expect(page.locator("html")).toHaveAttribute("lang", /.+/);

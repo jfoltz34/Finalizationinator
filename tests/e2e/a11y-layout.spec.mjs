@@ -2,7 +2,7 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mkdirSync } from "node:fs";
-import { PAGES, noHorizontalScroll, signInUi, PASSWORD } from "./helpers.mjs";
+import { ORIGIN, PAGES, noHorizontalScroll, signInUi, PASSWORD } from "./helpers.mjs";
 
 const SHOTS = "tests/artifacts/screens";
 mkdirSync(SHOTS, { recursive: true });
@@ -62,7 +62,7 @@ test("a11y: keyboard reaches the skip link first and the main nav in order", asy
 
 test("a11y: signed-in home and MFA page are axe-clean", async ({ page }) => {
   await signInUi(page, "user@test.local", PASSWORD);
-  await expect(page).toHaveURL(/localhost:8888\/$/);
+  await expect(page).toHaveURL(`${ORIGIN}/`);
   await axeClean(page, "signed-in home");
   await page.goto("/auth/?mode=mfa");
   await expect(page.getByRole("heading", { name: "Set up two-step verification" })).toBeVisible();

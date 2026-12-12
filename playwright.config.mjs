@@ -2,10 +2,12 @@
 // Mocks (Supabase 54321, Anthropic 54322, GitHub 54323) and the app (npm run start:e2e, on 8888) start as webServers.
 // Run: npx playwright test --trace off   (set PW_CHROMIUM=/path/to/chromium where browsers are not installed)
 import { defineConfig, devices } from "@playwright/test";
-import { TEST_ENV } from "./tests/setup/env.test.mjs";
+import { TEST_ENV, PORTS, APP_URL } from "./tests/setup/env.test.mjs";
 
 const launchOptions = { executablePath: process.env.PW_CHROMIUM || undefined };
 // `npm run start:e2e` = build with TEST_ENV (webServer.env) + scripts/dev-local.mjs on 8888 (netlify dev does not run in the sandbox).
+// A quiet port set (E2E_PORT_BASE) never reuses a server: it must be ours.
+const reuse = !process.env.CI && !process.env.E2E_PORT_BASE;
 const appCommand = process.env.PW_APP_COMMAND || "npm run start:e2e";
 
 export default defineConfig({
@@ -19,10 +21,10 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { outputFolder: "tests/artifacts/playwright-report", open: "never" }]] : "list",
   // serviceWorkers "block": the app reloads once when its worker first claims the page, which would race form-filling specs.
   // pwa.spec.mjs and smoke.spec.mjs opt back in with test.use({ serviceWorkers: "allow" }).
-  use: { baseURL: "http://localhost:8888", trace: process.env.CI ? "on-first-retry" : "off", serviceWorkers: "block" },
+  use: { baseURL: APP_URL, trace: process.env.CI ? "on-first-retry" : "off", serviceWorkers: "block" },
   webServer: [
-    { command: "node tests/mocks/start-all.mjs", url: "http://127.0.0.1:54321/__health", reuseExistingServer: !process.env.CI, timeout: 30_000 },
-    { command: appCommand, url: "http://localhost:8888", reuseExistingServer: !process.env.CI, timeout: 120_000, env: { ...TEST_ENV } },
+    { command: "node tests/mocks/start-all.mjs", url: `http://127.0.0.1:${PORTS.supabase}/__health`, env: { ...TEST_ENV }, reuseExistingServer: reuse, timeout: 30_000 },
+    { command: appCommand, url: APP_URL, reuseExistingServer: reuse, timeout: 120_000, env: { ...TEST_ENV } },
   ],
   projects: [
     { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], launchOptions } },

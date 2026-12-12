@@ -2,7 +2,7 @@
 import { test, expect } from "@playwright/test";
 
 test.use({ serviceWorkers: "allow" }); // the config blocks service workers elsewhere (the first-claim reload would race the other specs)
-import { PASSWORD, signInUi } from "./helpers.mjs";
+import { ORIGIN, PASSWORD, signInUi } from "./helpers.mjs";
 
 // The app reloads the page once when its worker first claims it (src/pwa/core.js), which destroys any evaluate in flight.
 // Poll until the page has a controller and survives a beat without navigating.
@@ -58,7 +58,7 @@ test("offline: the shell loads from the cache and the page still has its navigat
 
 test("ABUSE-37: after signing in and calling the API, Cache Storage holds no /api, Supabase or callback entries", async ({ page }) => {
   await signInUi(page, "user@test.local", PASSWORD);
-  await expect(page).toHaveURL(/localhost:8888\/$/);
+  await expect(page).toHaveURL(`${ORIGIN}/`);
   await swReady(page);
   await page.evaluate(async () => {
     const k = Object.keys(localStorage).find((x) => x.endsWith("-auth-token"));

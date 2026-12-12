@@ -14,8 +14,8 @@ import { createKeys, mintToken, decodeJwt, OCT_KID, OCT_SECRET, buildClaims, sig
 import { readBody, sendJson, listen, isMain } from "./http-util.mjs";
 
 export const SUPABASE_MOCK_PORT = 54321;
-const ALLOWED_REDIRECTS = ["http://localhost:8888", "http://127.0.0.1:8888", "http://localhost:5173", "http://127.0.0.1:5173"];
-const FALLBACK_SITE_URL = "http://localhost:8888"; // like Supabase: a redirect_to not on the allow-list falls back to the Site URL
+const ALLOWED_REDIRECTS = [process.env.URL, process.env.SITE_URL, "http://localhost:8888", "http://127.0.0.1:8888", "http://localhost:5173", "http://127.0.0.1:5173"];
+const FALLBACK_SITE_URL = process.env.URL || "http://localhost:8888"; // like Supabase: a redirect_to not on the allow-list falls back to the Site URL
 
 const authError = (res, status, error_code, msg) => sendJson(res, status, { code: status, error_code, msg });
 
@@ -172,7 +172,7 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
       if (url.searchParams.get("provider") !== "google") return authError(res, 400, "validation_failed", "Unsupported provider: provider is not enabled");
       let redirect = url.searchParams.get("redirect_to") ?? FALLBACK_SITE_URL;
       let target; try { target = new URL(redirect); } catch { target = new URL(FALLBACK_SITE_URL); }
-      if (!ALLOWED_REDIRECTS.includes(target.origin)) target = new URL(FALLBACK_SITE_URL);
+      if (!ALLOWED_REDIRECTS.filter(Boolean).includes(target.origin)) target = new URL(FALLBACK_SITE_URL);
       const email = (url.searchParams.get("mock_email") ?? TEST_USERS.user.email).toLowerCase(); // pick the Google account in tests
       let u = userByEmail(email);
       if (!u) { // first Google sign-in creates the user and (via trigger) a 'user' profile
