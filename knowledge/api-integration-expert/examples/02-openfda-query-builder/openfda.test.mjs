@@ -42,17 +42,18 @@ function mock() {
   return new Promise((r) => s.listen(0, '127.0.0.1', () => r({ base: `http://127.0.0.1:${s.address().port}`, seen, close: () => { s.closeAllConnections(); s.close(); } })));
 }
 
-test('200 -> normalized results with total, source (key stripped) and fetchedAt', async () => {
-  const m = await mock();
+test('200 -> normalized results with total, source (key stripped) and fetchedAt', async (t) => {
+  const m = await mock(); t.after(() => m.close());
   const r = await query({ base: m.base, endpoint: 'food/enforcement', apiKey: 'DUMMY', search: field('classification', phrase('Class II')), limit: 1 }, createClient());
   assert.equal(r.total, 1355); assert.equal(r.results[0].recall_number, 'F-0000-2099'); assert.equal(r.empty, false);
   assert.ok(!r.source.includes('DUMMY')); assert.match(r.fetchedAt, /T/);
-  assert.match(m.seen[0], /^\/food\/enforcement\.json\?api_key=DUMMY&search=classification:"Class\+II"&limit=1$/);
+  // fetch() percent-encodes the quotes on the wire; that is equivalent for the server
+  assert.match(m.seen[0], /^\/food\/enforcement\.json\?api_key=DUMMY&search=classification:(%22|")Class\+II(%22|")&limit=1$/);
   m.close();
 });
 
-test('404 = no matches -> empty list, not an error, not retried', async () => {
-  const m = await mock();
+test('404 = no matches -> empty list, not an error, not retried', async (t) => {
+  const m = await mock(); t.after(() => m.close());
   const r = await query({ base: m.base, endpoint: 'food/enforcement', search: field('recalling_firm', 'nomatch') }, createClient());
   assert.deepEqual([r.total, r.results, r.empty], [0, [], true]);
   assert.equal(m.seen.length, 1);
