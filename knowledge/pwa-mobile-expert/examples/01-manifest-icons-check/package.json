@@ -1,0 +1,1 @@
+{ "name": "01-manifest-icons-check", "private": true, "type": "module", "scripts": { "test": "node check.mjs" }, "devDependencies": { "playwright": "*" } }

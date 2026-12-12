@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Approve dialog</title>
+<link rel="stylesheet" href="approve.css">
+</head>
+<body>
+<main>
+  <h1>Proposal 42</h1>
+  <p>Updates the Japan rule pack (1 file, 2 lines).</p>
+  <button id="review" type="button">Review and approve</button>
+  <button id="other" type="button">Another control</button>
+  <p id="result" role="status"></p>
+</main>
+
+<dialog id="approve" aria-labelledby="approve-title" aria-describedby="approve-desc">
+  <form method="dialog">
+    <h2 id="approve-title">Approve this change?</h2>
+    <p id="approve-desc">Approving commits to <code>main</code> and deploys to production right away. There is no pull request step.</p>
+    <div class="actions">
+      <!-- autofocus on the safe choice: Enter or Space on open never approves by accident -->
+      <button value="cancel" autofocus>Cancel</button>
+      <button value="approve" class="danger">Approve and publish</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="approve.js"></script>
+</body>
+</html>

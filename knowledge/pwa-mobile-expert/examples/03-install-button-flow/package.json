@@ -1,0 +1,1 @@
+{ "name": "install-flow-example", "private": true, "type": "module", "scripts": { "test": "node --test install.test.mjs && node browser.test.mjs" } }

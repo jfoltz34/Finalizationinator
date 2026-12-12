@@ -1,0 +1,1 @@
+{ "name": "02-service-worker-offline", "private": true, "type": "module", "scripts": { "test": "node test.mjs" }, "devDependencies": { "playwright": "*" } }

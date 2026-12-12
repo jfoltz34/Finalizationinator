@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Knowledge example, run with Node 22. Browser tests need Playwright (resolved from a global install via createRequire; use a devDependency in the real repo).",
+  "devDependencies": { "playwright": "*" },
+  "scripts": { "test": "node --test test.mjs" }
+}
