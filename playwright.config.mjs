@@ -24,7 +24,7 @@ export default defineConfig({
   // pwa.spec.mjs and smoke.spec.mjs opt back in with test.use({ serviceWorkers: "allow" }).
   use: { baseURL: APP_URL, trace: process.env.CI ? "on-first-retry" : "off", serviceWorkers: "block" },
   webServer: [
-    { command: "node tests/mocks/start-all.mjs", url: `http://127.0.0.1:${PORTS.supabase}/__health`, env: { ...TEST_ENV }, reuseExistingServer: reuse, timeout: 30_000 },
+    { command: "node tests/mocks/serve.mjs", url: `http://127.0.0.1:${PORTS.supabase}/__health`, env: { ...TEST_ENV }, reuseExistingServer: reuse, timeout: 30_000 },
     { command: appCommand, url: APP_URL, reuseExistingServer: reuse, timeout: 120_000, env: { ...TEST_ENV } },
   ],
   projects: [
