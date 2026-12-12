@@ -66,8 +66,13 @@ self.addEventListener('install', (event) => {
     const assets = await caches.open(ASSET_CACHE);
     const found = new Set();
     for (const path of SHELLS) {
-      const res = await fetch(path, { cache: 'reload', credentials: 'omit' });
-      if (!storable(res)) throw new Error(`precache failed: ${path}`);
+      let res = null;
+      try { res = await fetch(path, { cache: 'reload', credentials: 'omit' }); } catch { /* handled below */ }
+      if (!storable(res)) {
+        if (path === '/') throw new Error('precache failed: /'); // the home shell is required
+        console.warn(`sw: skipping ${path} (not available)`);
+        continue;
+      }
       const html = await res.clone().text();
       for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)) found.add(m[1]);
       await shell.put(path, res);

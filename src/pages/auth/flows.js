@@ -1,0 +1,127 @@
+// Auth flows: the only place (with auth.js) that starts or ends a session. Supabase calls follow the
+// supabase-auth-flows skill. Errors are generic: no account enumeration, never Supabase's raw text.
+import { supabase } from '../../app/supabase.js';
+import { api, mfaUrl } from '../../app/api.js';
+
+export const MSG = {
+  signin: "Email or password is incorrect, or the email isn't confirmed yet.",
+  retry: 'Something went wrong. Try again in a minute.',
+  neutral: "If that address can be used, we've sent an email. Open the link, then return to the app and sign in.",
+  forgot: "If that address has an account, we've sent an email with a link to reset the password.",
+  badLink: "That link didn't work or has expired. Request a new one or sign in again.",
+  badCode: "That code didn't work. Check the code in your authenticator app and try again.",
+  notConfigured: "Sign-in isn't set up for this build.",
+};
+export const MIN_PASSWORD = 8; // [verify] against the Supabase project's password policy
+
+/** Same-origin path only: starts with "/", not "//" or "/\", no scheme, no control characters. */
+export function safeNext(raw, fallback = null) {
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return fallback;
+  if (/[\u0000-\u001f\\]/.test(raw)) return fallback;
+  try {
+    const u = new URL(raw, location.origin);
+    if (u.origin !== location.origin) return fallback;
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return fallback;
+  }
+}
+
+const NEXT_KEY = 'auth.next';
+export function rememberNext(next) {
+  try { if (next) sessionStorage.setItem(NEXT_KEY, next); else sessionStorage.removeItem(NEXT_KEY); } catch { /* ignore */ }
+}
+export function recallNext() {
+  try { return safeNext(sessionStorage.getItem(NEXT_KEY)); } catch { return null; }
+}
+
+/** 'weak_password' | 'retry' | 'generic' */
+export function errorKind(error) {
+  if (!error) return null;
+  if (error.code === 'weak_password') return 'weak_password';
+  const s = error.status;
+  if (!s || s === 429 || s >= 500) return 'retry';
+  return 'generic';
+}
+
+function redirectTo(mode) {
+  return `${location.origin}/auth/?mode=${mode}`;
+}
+
+/** Google sign-in is a top-level navigation (never a popup or iframe). */
+export async function startGoogle(next = null) {
+  if (!supabase) return { error: { status: 0 } };
+  rememberNext(next);
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: redirectTo('callback') },
+  });
+  return { error };
+}
+
+export const signInPassword = (email, password) => supabase.auth.signInWithPassword({ email, password });
+export const signUp = (email, password) =>
+  supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo('callback') } });
+export const forgot = (email) => supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo('reset') });
+
+const OTP_TYPES = new Set(['signup', 'email', 'recovery', 'magiclink', 'invite', 'email_change']);
+let consumed = false; // a code is single-use: never exchange twice
+
+/**
+ * Finish a link that arrived on /auth/: ?code= (PKCE) or ?token_hash&type (email opened elsewhere).
+ * @returns {Promise<{ok: boolean, none?: boolean}>}
+ */
+export async function consumeLink() {
+  const q = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (q.get('error') || q.get('error_description') || hash.get('error') || hash.get('error_description')) return { ok: false };
+  const code = q.get('code');
+  const tokenHash = q.get('token_hash');
+  const type = q.get('type');
+  if (!code && !tokenHash) return { ok: false, none: true };
+  if (consumed) return { ok: true };
+  consumed = true;
+  let error;
+  if (code) ({ error } = await supabase.auth.exchangeCodeForSession(code));
+  else if (OTP_TYPES.has(type)) ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
+  else error = { status: 400 };
+  if (!error) {
+    const mode = q.get('mode') || 'callback';
+    history.replaceState(null, '', `/auth/?mode=${encodeURIComponent(mode)}`);
+  }
+  return { ok: !error };
+}
+
+/** Where to go after a successful password or Google sign-in. */
+export async function routeAfterSignIn(next) {
+  try {
+    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2') return mfaUrl(next ?? '/agents/');
+  } catch { /* ignore */ }
+  try {
+    const me = await api('/api/me', { redirect: false });
+    if (me?.mfaRequired) return mfaUrl(next ?? '/agents/'); // super_admin without aal2: enrol or verify
+  } catch { /* /api/me unavailable: carry on, the API is the real gate */ }
+  return next ?? '/';
+}
+
+export async function listTotp() {
+  const { data, error } = await supabase.auth.mfa.listFactors();
+  if (error) return { error };
+  const all = data?.all ?? [];
+  return {
+    verified: (data?.totp ?? []).filter((f) => f.status === 'verified'),
+    unverified: all.filter((f) => f.factor_type === 'totp' && f.status === 'unverified'),
+  };
+}
+
+export async function enrolTotp(unverified = []) {
+  for (const f of unverified) await supabase.auth.mfa.unenroll({ factorId: f.id }); // abandoned attempts
+  return supabase.auth.mfa.enroll({ factorType: 'totp' });
+}
+
+export async function verifyTotp(factorId, code) {
+  const ch = await supabase.auth.mfa.challenge({ factorId });
+  if (ch.error) return { error: ch.error };
+  return supabase.auth.mfa.verify({ factorId, challengeId: ch.data.id, code });
+}

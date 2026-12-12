@@ -4,6 +4,20 @@
 import './pwa.css';
 import { buildBar, watchForUpdate, reloadOnControllerChange } from './core.js';
 
+// CSP has require-trusted-types-for 'script': the worker URL must be a TrustedScriptURL.
+// The policy allows exactly '/sw.js' and nothing else.
+function swUrl() {
+  const tt = window.trustedTypes;
+  if (!tt?.createPolicy) return '/sw.js';
+  const policy = tt.createPolicy('sw', {
+    createScriptURL(u) {
+      if (u !== '/sw.js') throw new TypeError('blocked script URL');
+      return u;
+    },
+  });
+  return policy.createScriptURL('/sw.js');
+}
+
 /**
  * @param {{ force?: boolean, onUpdate?: (apply: () => void) => void }} [opts]
  *  force: register in dev too. onUpdate: supply your own UI; call apply() when the user agrees.
@@ -14,7 +28,7 @@ export async function registerSW(opts = {}) {
   if (import.meta.env?.DEV && !opts.force) return null;
   let registration;
   try {
-    registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    registration = await navigator.serviceWorker.register(swUrl(), { scope: '/' });
   } catch {
     return null; // private mode etc.: the app works online without the worker
   }
