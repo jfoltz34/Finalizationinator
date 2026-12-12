@@ -92,7 +92,15 @@ export async function checkAuthFail(ip: string | undefined, requestId: string, r
   }
 }
 
-/** Call when a gated request ends in 401. Best effort: never masks the 401. */
-export async function noteAuthFail(ip: string | undefined): Promise<void> {
+/** D25: which 401s count toward `authfail`. Everything except a genuine, merely expired token (auth.mts sets
+ *  `reason: "expired"` only after the signature checked out, or from the payload exp check). "missing" counts. */
+export function countsAsAuthFail(err: unknown): boolean {
+  if (!(err instanceof HttpError) || err.status !== 401) return false;
+  return (err as HttpError & { reason?: string }).reason !== "expired";
+}
+
+/** Call when a gated request ends in an error; counts it only if countsAsAuthFail. Best effort: never masks the 401. */
+export async function noteAuthFail(ip: string | undefined, err: unknown): Promise<void> {
+  if (!countsAsAuthFail(err)) return;
   try { await increment("authfail", typeof ip === "string" && ip.length > 0 ? ip : NO_IP); } catch { /* best effort */ }
 }

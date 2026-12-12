@@ -123,7 +123,7 @@ export async function consoleGate(
     auth = await requireConsole(req);
   } catch (err) {
     if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
-      if (err.status === 401) await noteAuthFail(ip);
+      await noteAuthFail(ip, err); // D25: 401s except reason "expired"
       await tryAudit({ type: "auth_denied", requestId, route: opts.route, outcome: "denied", code: err.code, ip });
     }
     throw err;

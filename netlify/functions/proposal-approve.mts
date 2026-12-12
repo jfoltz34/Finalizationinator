@@ -91,7 +91,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
       requireStepUp(user, { maxAgeSeconds: 600 });
     } catch (err) {
       if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
-        if (err.status === 401) await noteAuthFail(ip);
+        await noteAuthFail(ip, err); // D25: 401s except reason "expired"
         await tryAudit({ type: "auth_denied", requestId, route: ROUTE, actor, outcome: "denied", code: err.code, ip });
       }
       throw err;

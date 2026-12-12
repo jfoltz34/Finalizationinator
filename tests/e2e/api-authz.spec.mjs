@@ -80,7 +80,7 @@ test("ABUSE-20/39: API responses are no-store, nosniff, carry X-Request-Id and h
     const h = r.headers();
     expect(h["cache-control"], path).toMatch(/no-store/);
     expect(h["x-content-type-options"], path).toBe("nosniff");
-    expect.soft(h["x-request-id"], `${path} X-Request-Id (docs/13 §2.1)`).toBeTruthy();
+    expect(h["x-request-id"], `${path} X-Request-Id (docs/13 §2.1 as amended: every /api/* response incl. health)`).toBeTruthy();
     expect(Object.keys(h).filter((k) => k.startsWith("access-control-")), path).toEqual([]);
   }
 });

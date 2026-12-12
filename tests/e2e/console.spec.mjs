@@ -412,3 +412,18 @@ authfail("ABUSE-43: expired tokens cost nothing (no getUser call, no authfail co
   expect(last.status()).toBe(429);
   expect(last.headers()["retry-after"]).toBeTruthy();
 });
+
+ctest("interleaved job steps: two steppers with the same expectStep make exactly one Claude call and at most one proposal", async ({ request }) => {
+  const t = await adminToken();
+  await postJson(`${ANTH}/__test/script`, { steps: [{ propose: { files: [{ path: "docs/race.md", content: "# race\n" }], message: "Add race doc", rationale: "t" }, delayMs: 300 }, { text: "done" }, { text: "done" }] });
+  const { jobId } = await (await request.post("/api/agents/regulatory-affairs-specialist/jobs", { headers: postHeaders(t), data: { task: "Write docs/race.md" } })).json();
+  const step = () => request.post(`/api/jobs/${jobId}/step`, { headers: postHeaders(t), data: { expectStep: 0 } });
+  const [a, b] = await Promise.all([step(), step()]);
+  const codes = [a.status(), b.status()].sort();
+  expect(codes[0]).toBe(200);
+  expect([409]).toContain(codes[1]); // job_busy or step_mismatch
+  const claude = (await getJson(`${ANTH}/__test/requests`)).length;
+  expect(claude).toBe(1);
+  const job = (await (await request.get(`/api/jobs/${jobId}`, { headers: authHeaders(t) })).json()).job;
+  expect(job.step).toBe(1);
+});
