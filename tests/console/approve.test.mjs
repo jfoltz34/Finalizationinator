@@ -1,0 +1,439 @@
+// C1: POST /api/proposals/:id/approve against private A6 mocks (Supabase, GitHub) and a local Blobs server.
+// docs/13 §4.9 steps 1-10, docs/07 SEC-APPR-01..10, ABUSE-22/23/24/25/26/27/29/30/41, R4 15a-c.
+// Never calls the real GitHub: GITHUB_API_URL is this file's loopback mock; the token is the dummy test value.
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import { getStore } from "@netlify/blobs";
+import { startConsoleWorld, buildAgents, ctx, post, expectStdHeaders, ADMIN_ID, ghPatches } from "./helpers.mjs";
+
+let W, approveFn, tools, prp, allow;
+const T = {};
+const ACTOR = { userId: ADMIN_ID, role: "super_admin", aal: "aal2" };
+
+beforeAll(async () => {
+  buildAgents();
+  W = await startConsoleWorld();
+  approveFn = (await import("../../netlify/functions/proposal-approve.mts")).default;
+  tools = await import("../../netlify/functions/_lib/tools.mts");
+  prp = await import("../../netlify/functions/_lib/proposals.mts");
+  allow = await import("../../netlify/functions/_lib/allowlist.mts");
+});
+afterAll(() => W.stop());
+beforeEach(async () => {
+  W.env();
+  W.gh.reset();
+  W.setRole(ADMIN_ID, "super_admin");
+  T.admin2 = W.tokens.admin2();
+});
+afterEach(() => vi.restoreAllMocks());
+
+/** A real proposal through the propose_changes tool (paths, base files, diff, hash all server-made). */
+async function propose(files, message = "docs: update guide") {
+  const out = await tools.runTool("propose_changes", { files, message, rationale: "Test rationale with a source." },
+    { agent: "qa-engineer", actor: ACTOR, requestId: "req-propose", source: "chat", jobId: null, signal: AbortSignal.timeout(5000) });
+  expect(out.ok, out.content).toBe(true);
+  const loaded = await prp.loadProposal(out.proposal.proposalId);
+  return loaded.p;
+}
+
+/** A record written straight to the store (for bad paths, old proposals and crashed leases). */
+async function storeRaw(overrides = {}, changes = [{ path: "docs/new.md", content: "# New\n" }]) {
+  const now = Date.now();
+  const p = {
+    id: prp.newProposalId(), agent: "qa-engineer", source: "chat", jobId: null, repo: "test-owner/test-repo", branch: "main",
+    baseCommit: W.gh.state.main, message: "docs: raw", rationale: "raw",
+    changes: changes.map((c) => ({ path: c.path, action: c.action ?? "create", mode: "100644", content: c.content, beforeSha: c.beforeSha ?? null, bytes: Buffer.byteLength(c.content) })),
+    diff: [], redFlags: [], executable: false, contentHash: "", status: "pending", approvingUntil: null,
+    createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 86400000).toISOString(),
+    createdBy: { userId: ADMIN_ID, role: "super_admin" }, approvedBy: null, rejectedBy: null, rejectReason: null,
+    commitSha: null, staleAt: null, failure: null, ...overrides,
+  };
+  p.contentHash = overrides.contentHash ?? allow.contentHash(p.changes);
+  await prp.saveNewProposal(p);
+  return p;
+}
+
+const approve = (id, body, { token = T.admin2, ...opts } = {}) =>
+  approveFn(post(`/api/proposals/${id}/approve`, body, { token, ...opts }), ctx({ id }));
+const status = async (id) => (await prp.loadProposal(id)).p.status;
+const auditTypes = async () => {
+  const store = getStore({ name: "audit", consistency: "strong" });
+  const { blobs } = await store.list({ prefix: "dev:audit/" });
+  const out = [];
+  for (const b of blobs) out.push(await store.get(b.key, { type: "json" }));
+  return out;
+};
+
+describe("Approve: the happy path (one commit, force:false, server trailers)", () => {
+  it("commits exactly once with the trailers and records committed", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "# Guide\n\nLine one.\nLine two, edited.\n" }]);
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(200);
+    expectStdHeaders(expect, res);
+    const body = await res.json();
+    expect(body).toEqual({ proposalId: p.id, status: "committed", commitSha: expect.stringMatching(/^[0-9a-f]{40}$/), commitUrl: `https://github.com/test-owner/test-repo/commit/${body.commitSha}`, files: 1 });
+
+    const commits = W.gh.commits();
+    expect(commits).toHaveLength(1);
+    expect(commits[0].sha).toBe(body.commitSha);
+    expect(commits[0].modified).toEqual(["docs/guide.md"]);
+    expect(commits[0].message).toBe(`docs: update guide\n\nAgent: qa-engineer\nProposal: ${p.id}\nApproved-by: supabase-user ${ADMIN_ID}`);
+    const patches = ghPatches(W.gh);
+    expect(patches).toHaveLength(1);
+    expect(patches[0].body).toEqual({ sha: body.commitSha, force: false });
+    expect(W.gh.filesOnMain()["docs/guide.md"]).toBe("# Guide\n\nLine one.\nLine two, edited.\n");
+    for (const r of W.gh.state.requests) expect(r.headers["user-agent"]).toBeTruthy();
+
+    const stored = (await prp.loadProposal(p.id)).p;
+    expect(stored).toMatchObject({ status: "committed", commitSha: body.commitSha, approvingUntil: null, approvedBy: { userId: ADMIN_ID, role: "super_admin", aal: "aal2" } });
+    const types = (await auditTypes()).filter((e) => e.data?.proposalId === p.id).map((e) => e.type);
+    expect(types).toEqual(expect.arrayContaining(["approve_attempt", "approve_committed"]));
+  });
+
+  it("a create on a new path commits as an added file", async () => {
+    const p = await propose([{ path: "docs/new-page.md", content: "# New\n" }]);
+    expect(p.changes[0]).toMatchObject({ action: "create", beforeSha: null });
+    expect((await approve(p.id, { contentHash: p.contentHash })).status).toBe(200);
+    expect(W.gh.commits()[0].added).toEqual(["docs/new-page.md"]);
+  });
+
+  it("replay after success → 409 not_pending, still one commit (ABUSE-23)", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "x\n" }]);
+    expect((await approve(p.id, { contentHash: p.contentHash })).status).toBe(200);
+    const again = await approve(p.id, { contentHash: p.contentHash });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toBe("not_pending");
+    expect(W.gh.commits()).toHaveLength(1);
+  });
+});
+
+describe("ABUSE-41 / ABUSE-23: never two commits", () => {
+  it("two parallel approves → exactly one 200, one 409 not_pending, one commit", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "parallel\n" }]);
+    const [a, b] = await Promise.all([approve(p.id, { contentHash: p.contentHash }), approve(p.id, { contentHash: p.contentHash })]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    const loser = a.status === 409 ? a : b;
+    expect((await loser.json()).error).toBe("not_pending");
+    expect(W.gh.commits()).toHaveLength(1);
+    expect(ghPatches(W.gh)).toHaveLength(1);
+  });
+
+  it("five parallel approves → still exactly one commit", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "five\n" }]);
+    const rs = await Promise.all(Array.from({ length: 5 }, () => approve(p.id, { contentHash: p.contentHash })));
+    expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(W.gh.commits()).toHaveLength(1);
+  });
+
+  it("a second approve that loads while the first holds the lease → 409 not_pending", async () => {
+    const p = await storeRaw({ status: "approving", approvingUntil: new Date(Date.now() + 60_000).toISOString() });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("not_pending");
+    expect(await status(p.id)).toBe("approving"); // untouched
+    expect(W.gh.state.requests).toHaveLength(0);
+  });
+
+  it("a crashed approve whose lease expired can be approved again (main unchanged → commit)", async () => {
+    const p = await storeRaw({ status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString() });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(200);
+    expect(W.gh.commits()).toHaveLength(1);
+  });
+
+  it("a crashed approve that had already moved main → re-approve is stale, never a second commit", async () => {
+    const base = W.gh.state.main;
+    const p = await storeRaw({ status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString(), baseCommit: base });
+    W.gh.pushOther("docs/new.md", "# New\n"); // what the crashed run committed
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("stale");
+    expect(await status(p.id)).toBe("stale");
+    expect(ghPatches(W.gh)).toHaveLength(0);
+  });
+});
+
+describe("integrity (SEC-APPR-07)", () => {
+  it("wrong contentHash → 409 hash_mismatch, back to pending, no GitHub call", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "h\n" }]);
+    const res = await approve(p.id, { contentHash: "sha256:" + "0".repeat(64) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("hash_mismatch");
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.state.requests.filter((r) => r.method !== "GET")).toHaveLength(0);
+    const denied = (await auditTypes()).find((e) => e.type === "approve_denied" && e.data.proposalId === p.id);
+    expect(denied.data.code).toBe("hash_mismatch");
+  });
+
+  it("stored content changed after review (hash recomputed from storage) → 409 hash_mismatch", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "reviewed\n" }]);
+    const store = getStore({ name: "proposals", consistency: "strong" });
+    const key = `dev:prp/${p.id}`;
+    const rec = await store.get(key, { type: "json" });
+    rec.changes[0].content = "swapped after review\n";
+    await store.setJSON(key, rec);
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect((await res.json()).error).toBe("hash_mismatch");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it.each([
+    [{}, "no hash"],
+    [{ contentHash: "a".repeat(64) }, "unprefixed 64-hex hash"],
+    [{ contentHash: "sha256:" + "A".repeat(64) }, "uppercase hex"],
+    [{ contentHash: "sha256:" + "0".repeat(64), extra: 1 }, "unknown field"],
+    [{ contentHash: "sha256:" + "0".repeat(64), confirmRedFlags: "yes" }, "non-boolean confirmRedFlags"],
+  ])("%s (%s) → 400 invalid_request", async (body) => {
+    const p = await propose([{ path: "docs/guide.md", content: "b\n" }]);
+    const res = await approve(p.id, body);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_request");
+    expect(await status(p.id)).toBe("pending");
+  });
+
+  it.each([
+    "netlify.toml", ".github/workflows/a.yml", ".GitHub/x", ".claude/x", "netlify/functions/_generated/agents.json",
+    "supabase/migrations/x.sql", "public/sw.js", "public/_headers", "src/app/supabase.js", "src/pages/agents/x.js",
+    "src/pwa/register.js", "tests/auth/x.test.ts", "auth/index.html", "index.html", "vite.config.js", ".env", "docs/../netlify.toml",
+  ])("a stored proposal for %s → 422 invalid with path, no commit (ABUSE-22, approve side)", async (path) => {
+    const p = await storeRaw({}, [{ path, content: "x\n" }]);
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toBe("invalid");
+    expect(body.path).toBe(path.slice(0, 80));
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it("red flags without confirmRedFlags → 428 confirm_required, back to pending; with it → 200 (ABUSE-26)", async () => {
+    const p = await propose([{ path: "src/app/hello.js", content: "export const hello = () => localStorage.getItem('x');\n" }]);
+    expect(p.redFlags).toEqual(["token_access"]);
+    expect(p.executable).toBe(true);
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(428);
+    expect((await res.json()).error).toBe("confirm_required");
+    expect(await status(p.id)).toBe("pending");
+    const ok = await approve(p.id, { contentHash: p.contentHash, confirmRedFlags: true });
+    expect(ok.status).toBe(200);
+    expect(W.gh.commits()).toHaveLength(1);
+  });
+
+  it("a 25-hour-old proposal → 410 expired (ABUSE-25)", async () => {
+    const old = new Date(Date.now() - 25 * 3600_000).toISOString();
+    const p = await storeRaw({ createdAt: old });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(410);
+    expect((await res.json()).error).toBe("expired");
+  });
+
+  it("unknown or malformed proposal id → 404 proposal_not_found", async () => {
+    expect((await (await approve("prp_01JF0000000000000000000000", { contentHash: "sha256:" + "0".repeat(64) })).json()).error).toBe("proposal_not_found");
+    expect((await (await approve("prp_bad", { contentHash: "sha256:" + "0".repeat(64) })).json()).error).toBe("proposal_not_found");
+  });
+});
+
+describe("stale base (SEC-APPR-09, ABUSE-24, R4 15a)", () => {
+  it("main changed a touched file → 409 stale, status stale, no commit", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "mine\n" }]);
+    W.gh.pushOther("docs/guide.md", "theirs\n");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("stale");
+    const stored = (await prp.loadProposal(p.id)).p;
+    expect(stored.status).toBe("stale");
+    expect(stored.staleAt).toBeTruthy();
+    expect(ghPatches(W.gh)).toHaveLength(0);
+  });
+
+  it("a create path that now exists → stale", async () => {
+    const p = await propose([{ path: "docs/brand-new.md", content: "mine\n" }]);
+    W.gh.pushOther("docs/brand-new.md", "theirs\n");
+    expect((await (await approve(p.id, { contentHash: p.contentHash })).json()).error).toBe("stale");
+  });
+
+  it("main moved but no touched file changed → commit on the new HEAD, the other change kept", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "mine\n" }]);
+    W.gh.pushOther("docs/other.md", "unrelated\n");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(200);
+    const files = W.gh.filesOnMain();
+    expect(files["docs/guide.md"]).toBe("mine\n");
+    expect(files["docs/other.md"]).toBe("unrelated\n");
+    expect(W.gh.commits().map((c) => c.message.split("\n")[0])).toEqual(["other", "docs: update guide"]);
+  });
+});
+
+describe("approve-level auth (SEC-APPR-02..04)", () => {
+  it("a demoted admin (role changed in profiles) → 403 forbidden_role, nothing consumed", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "d\n" }]);
+    W.setRole(ADMIN_ID, "user");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("forbidden_role");
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.state.requests).toHaveLength(0);
+  });
+
+  it("aal1 → 403 mfa_required, even with REQUIRE_AAL2=false (strictAal)", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "a\n" }]);
+    W.env({ REQUIRE_AAL2: "false" });
+    const res = await approve(p.id, { contentHash: p.contentHash }, { token: W.tokens.admin1() });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("mfa_required");
+  });
+
+  it("a plain user → 403 forbidden_role", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "u\n" }]);
+    expect((await (await approve(p.id, { contentHash: p.contentHash }, { token: W.tokens.user() })).json()).error).toBe("forbidden_role");
+  });
+
+  it.each([["staleStepUp", "totp older than 600 s"], ["noTotp", "no totp amr entry"]])("%s (%s) → 403 step_up_required (ABUSE-27)", async (kind) => {
+    const p = await propose([{ path: "docs/guide.md", content: "s\n" }]);
+    const res = await approve(p.id, { contentHash: p.contentHash }, { token: W.tokens[kind]() });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("step_up_required");
+    expect(await status(p.id)).toBe("pending");
+  });
+
+  it("no token → 401; wrong Origin → 403 forbidden_origin; text/plain → 415", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "o\n" }]);
+    expect((await approve(p.id, { contentHash: p.contentHash }, { token: null })).status).toBe(401);
+    expect((await (await approve(p.id, { contentHash: p.contentHash }, { origin: "https://evil.example" })).json()).error).toBe("forbidden_origin");
+    expect((await approve(p.id, { contentHash: p.contentHash }, { headers: { "content-type": "text/plain" } })).status).toBe(415);
+    expect((await approveFn(new Request(`http://localhost:8888/api/proposals/${p.id}/approve`), ctx({ id: p.id }))).status).toBe(405);
+  });
+});
+
+describe("context gate (SEC-CTX-02, ABUSE-29/30)", () => {
+  it("deploy-preview without ALLOW_TEST_APPROVE → 403 approve_disabled_in_context", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "c\n" }]);
+    W.env({ CONTEXT: "deploy-preview", ALLOW_TEST_APPROVE: "" });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("approve_disabled_in_context");
+  });
+
+  it("ALLOW_TEST_APPROVE=1 with a non-loopback GITHUB_API_URL → 403, no request leaves", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "c\n" }]);
+    W.env({ CONTEXT: "deploy-preview", GITHUB_API_URL: "https://evil.example" });
+    const spy = vi.spyOn(globalThis, "fetch");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("approve_disabled_in_context");
+    expect(spy.mock.calls.some(([u]) => String(u).includes("evil.example"))).toBe(false);
+  });
+
+  it("ALLOW_TEST_APPROVE=1 without GITHUB_API_URL → 403", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "c\n" }]);
+    W.env({ GITHUB_API_URL: "" });
+    expect((await (await approve(p.id, { contentHash: p.contentHash })).json()).error).toBe("approve_disabled_in_context");
+  });
+
+  it("11th approve in an hour → 429 rate_limited with Retry-After", async () => {
+    const rl = await import("../../netlify/functions/_lib/ratelimit.mts");
+    const { start } = rl.windowOf("approve");
+    await getStore({ name: "ratelimit", consistency: "strong" }).setJSON(`dev:rl:approve:${ADMIN_ID}:${start}`, { count: 10 });
+    const p = await propose([{ path: "docs/guide.md", content: "r\n" }]);
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toMatch(/^\d+$/);
+    await getStore({ name: "ratelimit", consistency: "strong" }).delete(`dev:rl:approve:${ADMIN_ID}:${start}`);
+  });
+});
+
+describe("GitHub failures (SEC-GH-03, R4 15b/15c)", () => {
+  it("GitHub 401 → 502 github_auth_failed (UI: token expired), back to pending, no commit", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "g\n" }]);
+    W.env({ GITHUB_TOKEN: "test-github-token-expired" });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(502);
+    expectStdHeaders(expect, res);
+    const body = await res.json();
+    expect(body).toEqual({ error: "github_auth_failed", requestId: expect.any(String) });
+    expect(JSON.stringify(body)).not.toMatch(/Bad credentials/);
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it("GitHub rate limit → 502 upstream_error with Retry-After, back to pending", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "g\n" }]);
+    W.gh.state.rateLimited = true;
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    W.gh.state.rateLimited = false;
+    expect(res.status).toBe(502);
+    expect(res.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(await status(p.id)).toBe("pending");
+  });
+
+  /** Wraps fetch so the ref PATCH behaves as `mode` says; everything else goes to the mock. */
+  function patchFetch(mode) {
+    const real = globalThis.fetch;
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (init?.method === "PATCH" && String(url).includes("/git/refs/heads/main")) {
+        if (mode === "422") return new Response(JSON.stringify({ message: "Update is not a fast forward" }), { status: 422, headers: { "content-type": "application/json" } });
+        if (mode === "landed-then-network-error") { await real(url, init); throw new TypeError("fetch failed"); }
+        if (mode === "network-error") throw new TypeError("fetch failed");
+      }
+      return real(url, init);
+    });
+  }
+
+  it("PATCH 422 while main did not move → 502 upstream_error, no retry, back to pending", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "422\n" }]);
+    const spy = patchFetch("422");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe("upstream_error");
+    expect(spy.mock.calls.filter(([, i]) => i?.method === "PATCH")).toHaveLength(1);
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it("PATCH that landed but whose response was lost → re-read main, committed (recovered), one PATCH", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "lost response\n" }]);
+    const spy = patchFetch("landed-then-network-error");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(200);
+    expect(spy.mock.calls.filter(([, i]) => i?.method === "PATCH")).toHaveLength(1);
+    expect(W.gh.commits()).toHaveLength(1);
+    const committed = (await auditTypes()).find((e) => e.type === "approve_committed" && e.data.proposalId === p.id);
+    expect(committed.data.recovered).toBe(true);
+  });
+
+  it("PATCH network error that did not land → 502, status failed, never re-sent", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "net\n" }]);
+    const spy = patchFetch("network-error");
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(502);
+    expect(spy.mock.calls.filter(([, i]) => i?.method === "PATCH")).toHaveLength(1);
+    const stored = (await prp.loadProposal(p.id)).p;
+    expect(stored.status).toBe("failed");
+    expect(stored.failure).toBe("upstream_error");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it("approve_attempt audit write fails → 503 audit_unavailable, no GitHub write, back to pending (SEC-AUD-03)", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "audit\n" }]);
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (init?.method === "PUT" && typeof init.body === "string" && init.body.includes('"type":"approve_attempt"')) return new Response("boom", { status: 500 });
+      return real(url, init);
+    });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("audit_unavailable");
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.state.requests.filter((r) => r.method !== "GET")).toHaveLength(0);
+  });
+
+  it("commit lock held by another approve → 409 commit_busy, back to pending", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "lock\n" }]);
+    const owner = await prp.acquireCommitLock();
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    await prp.releaseCommitLock(owner);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("commit_busy");
+    expect(await status(p.id)).toBe("pending");
+  });
+});
