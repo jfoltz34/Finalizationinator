@@ -86,6 +86,8 @@ Set in Netlify. "Builds" variables are read by `npm run build` and inlined into 
 
 **Test-only variables: never set in Netlify.** `ANTHROPIC_BASE_URL`, `GITHUB_API_URL`, `ALLOW_TEST_APPROVE`, plus the local `CONTEXT=dev` and `URL=http://localhost:8888`. In production the base-URL overrides are ignored and audited, and Approve refuses unless `CONTEXT` is `production`.
 
+**Provided by Netlify, do not set:** `CONTEXT` (`production`, `deploy-preview`, `branch-deploy`), `NETLIFY`, `SITE_ID`. If `CONTEXT` is missing the code treats a Netlify run (`NETLIFY=true` or `SITE_ID` set) as production, and anything else as `dev`. Outside production the Origin check uses `DEPLOY_PRIME_URL`, then `URL`; in production only `SITE_URL`.
+
 **Forbidden names, never set anywhere:** `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `APP_PASSWORD_HASH`, `SESSION_SECRET`. The build fails if any is set, and the Functions return 503 `config_error`. Remove `APP_PASSWORD_HASH` and `SESSION_SECRET` if they exist from the old password gate.
 
 The Supabase secret key, the `service_role` key and the JWT secret are never used. Only the project URL and the publishable key are. The Google OAuth client secret lives only in the Supabase dashboard.

@@ -141,7 +141,7 @@ The runner binds to 127.0.0.1, refuses to start when `CONTEXT=production` (check
 
 ### 9.1 Settings to record in the Netlify UI (owner, first deploy)
 1. Deploy Previews and branch deploys: **OFF** (production branch only). With them off, no non-production build ever holds `ANTHROPIC_API_KEY` or `GITHUB_TOKEN`.
-2. The allowed `Origin`, auth redirects and links are built from the fixed `SITE_URL` (and the Supabase redirect allow-list), **never** from `URL`, `DEPLOY_URL` or `DEPLOY_PRIME_URL`.
+2. In production the allowed `Origin`, auth redirects and links come from the fixed `SITE_URL` (and the Supabase redirect allow-list), **never** from `URL`, `DEPLOY_URL` or `DEPLOY_PRIME_URL`. (Outside production the code falls back to `DEPLOY_PRIME_URL`, then `URL`, only so previews and local runs work; previews are off anyway.)
 3. After the first deploy run `curl -sI https://<site>/` and confirm exactly **one** `Strict-Transport-Security` header (ours; Netlify may add its own).
 4. `SECRETS_SCAN_OMIT_KEYS` (in `netlify.toml`) lists only the four public names: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. Never add a secret name to it.
 
