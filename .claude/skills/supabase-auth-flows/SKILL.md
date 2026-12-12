@@ -1,6 +1,6 @@
 ---
 name: supabase-auth-flows
-description: Build the browser sign-in flows with supabase-js and PKCE: sign up with email confirmation, sign in, sign out, password reset, Google sign-in, MFA TOTP enrol and verify, with generic errors and accessible forms. Use when building or reviewing the /auth/ page, src/app/supabase.js or anything that starts or ends a session in the browser.
+description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up with email confirmation, sign in, sign out, password reset, Google sign-in, MFA TOTP enrol and verify, with generic errors and accessible forms. Use when building or reviewing the /auth/ page, src/app/supabase.js or anything that starts or ends a session in the browser.'
 ---
 # Supabase auth flows (browser)
 

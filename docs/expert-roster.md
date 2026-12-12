@@ -4,7 +4,7 @@
 
 Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill is `.claude/skills/<skill-id>/SKILL.md` (§4), with `name`, `description`, `model`, `personality` and a system prompt (format in [06 §1](06-agent-console.md)). Models, first names and personalities: see [agent-brains.md](agent-brains.md).
 
-## 1. The team (15 agents)
+## 1. The team (16 agents)
 
 ### Required roles
 | # | Agent (`name`) | Persona | Model | One-line job |
@@ -28,6 +28,7 @@ Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill
 |---|----------------|-------|--------------|------------------|
 | 14 | `regulatory-affairs-specialist` (**Margot**) | opus | Curates and keeps current the per-country rule packs and the export document-pack templates (EU, UK, China, Japan, Korea, ASEAN, India…), with a source and a verification date for every requirement. | The app's main value is correct regulatory content. None of the APIs cover foreign Ministry of Health rules ([02](02-data-apis.md)), and no engineering role can judge it. It *proposes*; the human QA lead signs off. |
 | 15 | `frontend-engineer` (**Felix**) | sonnet | Turns the four designers' work into one platform-adaptive web front end (components, routing, state, document-pack screens and PDF/DOCX output). | The designers specify and the PWA expert covers install/offline, but someone has to build the screens. Without this role, four design specs have no single owner in code. |
+| 16 | `supabase-auth-engineer` (**Sloane**) | opus | Owns sign-in and authorization with Supabase Auth: browser flows (PKCE, Google, reset, MFA), token and role checks in every Function, the approve-time recheck, and the `profiles` table with RLS and the super_admin runbook. | Supabase Auth replaced the shared password gate. Who may reach the console, and so who can Approve a commit to production, now depends on token verification, a live role read and MFA. That needs one owner with deep, specific knowledge; `security-expert` reviews it rather than building it. |
 
 **Considered but not added:** a separate accessibility specialist (shared by both UX designers and QA, below), a DevOps/CI engineer (covered by `netlify-engineer` + `qa-engineer`; there are no servers), a technical writer (each agent documents its own area; `orchestrator` keeps the index), a data engineer (the data is small JSON rule packs and cached API responses).
 
@@ -35,7 +36,7 @@ Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill
 
 ## 2. Skills and who shares them
 
-Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** software-architect · **API** api-integration-expert · **PWA** pwa-mobile-expert · **SEC** security-expert · **ACE** agent-console-engineer · **SABLE** ui-designer-apple-liquid-glass · **WREN** ux-designer-apple-hig · **AUI** ui-designer-android-material · **AUX** ux-designer-android-material · **QA** qa-engineer · **NET** netlify-engineer · **REG** regulatory-affairs-specialist · **FE** frontend-engineer
+Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** software-architect · **API** api-integration-expert · **PWA** pwa-mobile-expert · **SEC** security-expert · **ACE** agent-console-engineer · **SABLE** ui-designer-apple-liquid-glass · **WREN** ux-designer-apple-hig · **AUI** ui-designer-android-material · **AUX** ux-designer-android-material · **QA** qa-engineer · **NET** netlify-engineer · **REG** regulatory-affairs-specialist · **FE** frontend-engineer · **SUP** supabase-auth-engineer
 
 ### 2.1 Leadership and agent operations
 | Skill | What it covers | Agents |
@@ -52,7 +53,7 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 | Skill | What it covers | Agents |
 |-------|----------------|--------|
 | Static-site + serverless architecture | Splitting work between CDN, Functions, Blobs, GitHub; no extra servers | ARC, NET, ACE |
-| Netlify Functions (TypeScript, Web `Request`/`Response`) | Handlers, `config.path`, streaming responses, background (`-background`) functions, limits | NET, ACE, API, ARC |
+| Netlify Functions (TypeScript, Web `Request`/`Response`) | Handlers, `config.path`, streaming responses, background (`-background`) functions, limits | NET, ACE, API, ARC, SUP |
 | Netlify Blobs | Stores, strong vs eventual consistency, keys, job/proposal/audit/cache data | NET, ACE, API |
 | Netlify configuration & deploys | `netlify.toml`, redirects, headers, env-var scopes, deploy previews, rollback, `netlify dev` | NET, PWA (headers, SW caching), SEC (headers/CSP) |
 | Data modelling & JSON Schema | Rule packs, product data, proposals, jobs; schema validation | ARC, REG, API, ACE |
@@ -69,13 +70,16 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 ### 2.4 Security
 | Skill | What it covers | Agents |
 |-------|----------------|--------|
-| Threat modelling | Assets, attackers, abuse cases for a public site that can spend money and change itself | SEC, ARC |
-| Authentication & sessions | Password hashing, signed HttpOnly cookies, CSRF/Origin checks, login lockout | SEC, ACE |
-| Secrets management | Env vars with Functions scope, secret scanning, no secrets in browser bundles, rotation | SEC, NET, ACE |
-| Least-privilege tokens | Fine-grained PAT (one repo, Contents R/W), GitHub App option, expiry | SEC, ACE, NET |
+| Threat modelling | Assets, attackers, abuse cases for a public site that can spend money and change itself | SEC, ARC, SUP |
+| Authentication & sessions | Password hashing, signed HttpOnly cookies, CSRF/Origin checks, login lockout (legacy password gate) | SEC, ACE |
+| Supabase auth flows | supabase-js with PKCE: sign up, sign in, reset, Google, MFA TOTP enrol/verify; generic errors; accessible forms | SUP, SEC, FE |
+| Supabase token verification | `requireUser`/`requireRole`, JWKS with getUser fallback, live role read, aal2, 401 vs 403, approve recheck | SUP, SEC, ACE |
+| Supabase roles & RLS | `profiles` table, RLS policy, revokes, signup trigger, super_admin runbook, PGlite tests | SUP, SEC, QA, ARC |
+| Secrets management | Env vars with Functions scope, secret scanning, no secrets in browser bundles, rotation | SEC, NET, ACE, SUP |
+| Least-privilege tokens | Fine-grained PAT (one repo, Contents R/W), GitHub App option, expiry | SEC, ACE, NET, SUP |
 | Path allow-list & input validation | Path normalization, deny-lists, size limits, re-validation at approve time | SEC, ACE, QA |
-| Rate limiting & cost control | Per-session/IP counters, Netlify rate-limit config, Claude spend limits | SEC, ACE, NET |
-| Web security headers | CSP, `frame-ancestors`, `nosniff`, Permissions-Policy | SEC, NET, PWA, FE |
+| Rate limiting & cost control | Per-session/IP counters, Netlify rate-limit config, Claude spend limits | SEC, ACE, NET, SUP |
+| Web security headers | CSP, `frame-ancestors`, `nosniff`, Permissions-Policy | SEC, NET, PWA, FE, SUP |
 
 ### 2.5 PWA, mobile and front end
 | Skill | What it covers | Agents |
@@ -103,10 +107,10 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 ### 2.7 Quality and testing
 | Skill | What it covers | Agents |
 |-------|----------------|--------|
-| Test strategy & automation | Vitest unit/function tests, mocks (msw), contract fixtures, CI | QA, API, ACE, FE |
+| Test strategy & automation | Vitest unit/function tests, mocks (msw), contract fixtures, CI | QA, API, ACE, FE, SUP |
 | End-to-end & device testing | Playwright with iPhone/Pixel emulation, real-device install checks, offline tests | QA, PWA |
 | Accessibility testing | axe-core in E2E, VoiceOver/TalkBack, keyboard, zoom/reflow | QA, WREN, AUX |
-| Security testing | Path-traversal cases, auth bypass, CSRF, secret-in-bundle checks | QA, SEC |
+| Security testing | Path-traversal cases, auth bypass, CSRF, secret-in-bundle checks | QA, SEC, SUP |
 | Release sign-off | Deploy-preview checks, regression checks, rollback rehearsal | QA, NET, ORC |
 
 ### 2.8 Domain
@@ -127,6 +131,7 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 | Front end & design system | FE | SABLE, WREN, AUI, AUX, PWA |
 | Install/offline | PWA | WREN, AUX, QA |
 | Agent Console | ACE | SEC (mandatory), ARC, QA |
+| Authentication & roles | SUP | SEC (mandatory), ACE, QA |
 | Netlify config & deploys | NET | SEC, QA |
 | Agent definitions | META | ORC, SEC (tool access) |
 | Tests & release | QA | ORC, NET |
@@ -145,7 +150,7 @@ Each skill in §2 is a project skill with this ID. Agents preload theirs through
 | `prompt-engineering` | META, ACE, SEC, REG |
 | `change-review-approval` | ORC, ACE, SEC, ARC |
 | `serverless-architecture` | ARC, NET, ACE |
-| `netlify-functions` | NET, ACE, API, ARC |
+| `netlify-functions` | NET, ACE, API, ARC, SUP |
 | `netlify-blobs` | NET, ACE, API |
 | `netlify-config-deploys` | NET, PWA, SEC |
 | `data-modeling-json-schema` | ARC, REG, API, ACE |
@@ -154,13 +159,16 @@ Each skill in §2 is a project skill with this ID. Agents preload theirs through
 | `http-integration-patterns` | API, ACE, NET |
 | `claude-api` | ACE, META, ARC |
 | `github-rest-commits` | ACE, SEC, NET |
-| `threat-modeling` | SEC, ARC |
+| `threat-modeling` | SEC, ARC, SUP |
 | `auth-sessions` | SEC, ACE |
-| `secrets-management` | SEC, NET, ACE |
-| `least-privilege-tokens` | SEC, ACE, NET |
+| `supabase-auth-flows` | SUP, SEC, FE |
+| `supabase-token-verification` | SUP, SEC, ACE |
+| `supabase-rls-roles` | SUP, SEC, QA, ARC |
+| `secrets-management` | SEC, NET, ACE, SUP |
+| `least-privilege-tokens` | SEC, ACE, NET, SUP |
 | `path-allowlist-validation` | SEC, ACE, QA |
-| `rate-limiting-cost-control` | SEC, ACE, NET |
-| `web-security-headers` | SEC, NET, PWA, FE |
+| `rate-limiting-cost-control` | SEC, ACE, NET, SUP |
+| `web-security-headers` | SEC, NET, PWA, FE, SUP |
 | `pwa-manifest-install` | PWA, WREN, AUX |
 | `service-worker-offline` | PWA, FE, SEC |
 | `mobile-platform-quirks` | PWA, WREN, AUX, FE |
@@ -176,10 +184,10 @@ Each skill in §2 is a project skill with this ID. Agents preload theirs through
 | `cross-platform-design` | SABLE, WREN, AUI, AUX, FE, ARC |
 | `accessibility-wcag` | WREN, AUX, SABLE, AUI, FE, QA |
 | `ux-microcopy` | WREN, AUX, REG |
-| `test-automation` | QA, API, ACE, FE |
+| `test-automation` | QA, API, ACE, FE, SUP |
 | `e2e-device-testing` | QA, PWA |
 | `accessibility-testing` | QA, WREN, AUX |
-| `security-testing` | QA, SEC |
+| `security-testing` | QA, SEC, SUP |
 | `release-signoff` | QA, NET, ORC |
 | `us-supplement-regulation` | REG, API |
 | `eu-supplement-law` | REG |

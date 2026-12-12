@@ -1,6 +1,6 @@
 ---
 name: supabase-token-verification
-description: Verify Supabase access tokens and roles in Netlify Functions: requireUser (JWKS with getUser fallback), requireRole with a fresh profiles.role read, aal2 for console endpoints, 401 vs 403, and the approve-time recheck. Use when writing or reviewing any function's auth check, netlify/functions/_lib auth helpers, or the Approve path.
+description: 'Verify Supabase access tokens and roles in Netlify Functions: requireUser (JWKS with getUser fallback), requireRole with a fresh profiles.role read, aal2 for console endpoints, 401 vs 403, and the approve-time recheck. Use when writing or reviewing any function''s auth check, netlify/functions/_lib auth helpers, or the Approve path.'
 ---
 # Supabase token verification (Functions)
 

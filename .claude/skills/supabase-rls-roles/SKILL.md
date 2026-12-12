@@ -1,6 +1,6 @@
 ---
 name: supabase-rls-roles
-description: Model roles in Supabase Postgres: the public.profiles table, its RLS policy and revokes, the signup trigger, the owner-only super_admin runbook and PGlite tests. Use when writing or reviewing supabase/migrations, role design, RLS policies or the super_admin assignment process.
+description: 'Model roles in Supabase Postgres: the public.profiles table, its RLS policy and revokes, the signup trigger, the owner-only super_admin runbook and PGlite tests. Use when writing or reviewing supabase/migrations, role design, RLS policies or the super_admin assignment process.'
 ---
 # Supabase roles and RLS
 
