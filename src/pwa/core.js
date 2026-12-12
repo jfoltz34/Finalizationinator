@@ -49,6 +49,7 @@ export function buildBar(doc, { id, message, actions }) {
  * `onWaiting(worker)` runs only for updates (a controller already exists), never for the first install.
  */
 export function watchForUpdate({ registration, container, onWaiting }) {
+  if (!registration || typeof registration.addEventListener !== 'function') return; // registration failed
   const check = (w) => { if (w && w.state === 'installed' && container.controller) onWaiting(w); };
   if (registration.waiting) check(registration.waiting);
   registration.addEventListener('updatefound', () => {
@@ -58,11 +59,15 @@ export function watchForUpdate({ registration, container, onWaiting }) {
   });
 }
 
-/** Reload once when the new worker takes control (guards against reload loops). */
+/**
+ * Reload once when a NEW worker takes control, but only if a controller already existed at startup
+ * (a real update the user accepted). The first-ever claim must not reload: it would wipe a half-filled form.
+ */
 export function reloadOnControllerChange({ container, reload }) {
+  const hadController = Boolean(container.controller);
   let done = false;
   container.addEventListener('controllerchange', () => {
-    if (done) return;
+    if (!hadController || done) return;
     done = true;
     reload();
   });

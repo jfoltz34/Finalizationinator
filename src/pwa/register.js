@@ -26,13 +26,14 @@ function swUrl() {
 export async function registerSW(opts = {}) {
   if (!('serviceWorker' in navigator)) return null;
   if (import.meta.env?.DEV && !opts.force) return null;
+  // Capture the startup controller before registering, so the first-ever claim never reloads.
+  reloadOnControllerChange({ container: navigator.serviceWorker, reload: () => location.reload() });
   let registration;
   try {
     registration = await navigator.serviceWorker.register(swUrl(), { scope: '/' });
   } catch {
     return null; // private mode etc.: the app works online without the worker
   }
-  reloadOnControllerChange({ container: navigator.serviceWorker, reload: () => location.reload() });
   watchForUpdate({
     registration,
     container: navigator.serviceWorker,
