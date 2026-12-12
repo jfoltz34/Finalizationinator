@@ -43,7 +43,8 @@ async function storeRaw(overrides = {}, changes = [{ path: "docs/new.md", conten
     id: prp.newProposalId(), agent: "qa-engineer", source: "chat", jobId: null, repo: "test-owner/test-repo", branch: "main",
     baseCommit: W.gh.state.main, message: "docs: raw", rationale: "raw",
     changes: changes.map((c) => ({ path: c.path, action: c.action ?? "create", mode: "100644", content: c.content, beforeSha: c.beforeSha ?? null, bytes: Buffer.byteLength(c.content) })),
-    diff: [], redFlags: [], executable: false, contentHash: "", status: "pending", approvingUntil: null,
+    diff: changes.map((c) => ({ path: c.path, unified: "", added: 1, removed: 0, truncated: false })),
+    redFlags: [], executable: false, contentHash: "", status: "pending", approvingUntil: null,
     createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 86400000).toISOString(),
     createdBy: { userId: ADMIN_ID, role: "super_admin" }, approvedBy: null, rejectedBy: null, rejectReason: null,
     commitSha: null, staleAt: null, failure: null, ...overrides,
@@ -230,7 +231,7 @@ describe("integrity (SEC-APPR-07)", () => {
   });
 
   it("red flags without confirmRedFlags → 428 confirm_required, back to pending; with it → 200 (ABUSE-26)", async () => {
-    const p = await propose([{ path: "src/app/hello.js", content: "export const hello = () => localStorage.getItem('x');\n" }]);
+    const p = await propose([{ path: "src/ui/hello.js", content: "export const hello = () => localStorage.getItem('x');\n" }]);
     expect(p.redFlags).toEqual(["token_access"]);
     expect(p.executable).toBe(true);
     const res = await approve(p.id, { contentHash: p.contentHash });

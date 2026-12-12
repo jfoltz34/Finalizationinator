@@ -77,7 +77,7 @@ function mapStop(r: string | null): "end_turn" | "max_tokens" | "refusal" {
 export default async (req: Request, context: Context): Promise<Response> => {
   const t0 = Date.now();
   const requestId = requestIdOf(context);
-  let caller, agent: BundleAgent | undefined, messages: MessageParam[], cfg;
+  let caller, agent: BundleAgent | undefined, messages: MessageParam[], cfg, model: string;
   try {
     caller = await consoleGate(req, context, { route: ROUTE, methods: ["POST"], kind: "chat" });
     const name = context?.params?.name ?? "";
@@ -85,11 +85,11 @@ export default async (req: Request, context: Context): Promise<Response> => {
     if (!agent) throw new HttpError(404, "agent_not_found");
     messages = parseChatBody(await readJson(req, BODY_CAP_BYTES));
     cfg = await anthropicConfig(requestId);
+    model = modelIdFor(agent.model); // L-4: the bundle's modelId is not trusted on its own; D5-4: inside the try
   } catch (err) {
     return errorResponse(err, requestId);
   }
 
-  const model = modelIdFor(agent.model); // L-4: the bundle's modelId is not trusted on its own
   await tryAudit({ type: "chat_start", requestId, route: ROUTE, actor: caller.actor, data: { agent: agent.name, model: agent.model } });
 
   const enc = new TextEncoder();

@@ -18,6 +18,11 @@ export const SEED = {
   "docs/guide.md": "# Guide\n\nLine one.\nLine two.\n",
 };
 
+// W5 item 12: never let a real key from the shell reach a test, even a loopback mock. Set at import time, so these
+// dummies are also what vi.unstubAllEnvs() restores to.
+process.env.GITHUB_TOKEN = "test-github-token";
+process.env.ANTHROPIC_API_KEY = "test-anthropic-key";
+
 /** Starts Blobs + the three mocks; returns { supa, anth, gh, stop, env() }. Call env() in beforeEach (unstubEnvs resets stubs). */
 export async function startConsoleWorld() {
   await startBlobs();

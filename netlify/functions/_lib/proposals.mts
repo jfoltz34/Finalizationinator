@@ -196,7 +196,19 @@ export const IDEM_TTL_MS = 24 * 3_600_000;
 const idemKey = (userId: string, k: string) => ctxKey(`idem/${userId}/${k}`);
 
 /** Claims an Idempotency-Key for a new job; returns the existing jobId when this user already used it in the last 24 h. */
-export async function claimIdempotency(userId: string, k: string, jobId: string, now = Date.now()): Promise<{ claimed: true } | { claimed: false; jobId: string }> {
+/** Read-only look at an Idempotency-Key (no claim): the job id it points to while younger than 24 h, else null. */
+export async function peekIdempotency(userId: string, k: string, now = Date.now()): Promise<string | null> {
+  const cur = await stateStore("jobs").get(idemKey(userId, k), { type: "json" }) as { jobId?: string; at?: string } | null;
+  return cur && typeof cur.jobId === "string" && now - Date.parse(cur.at ?? "") < IDEM_TTL_MS ? cur.jobId : null;
+}
+
+/** D5-2: point a claimed key whose job was never stored at OUR job, only if it still holds `etag` (CAS). */
+export async function repointIdempotency(userId: string, k: string, jobId: string, etag: string, now = Date.now()): Promise<boolean> {
+  const r = await stateStore("jobs").setJSON(idemKey(userId, k), { jobId, at: new Date(now).toISOString() }, { onlyIfMatch: etag });
+  return r.modified;
+}
+
+export async function claimIdempotency(userId: string, k: string, jobId: string, now = Date.now()): Promise<{ claimed: true } | { claimed: false; jobId: string; etag: string }> {
   const store = stateStore("jobs");
   const key = idemKey(userId, k);
   const value = { jobId, at: new Date(now).toISOString() };
@@ -206,7 +218,7 @@ export async function claimIdempotency(userId: string, k: string, jobId: string,
     const cur = await store.getWithMetadata(key, { type: "json" });
     if (!cur?.data) continue;
     const prev = cur.data as { jobId?: string; at?: string };
-    if (typeof prev.jobId === "string" && now - Date.parse(prev.at ?? "") < IDEM_TTL_MS) return { claimed: false, jobId: prev.jobId };
+    if (typeof prev.jobId === "string" && now - Date.parse(prev.at ?? "") < IDEM_TTL_MS) return { claimed: false, jobId: prev.jobId, etag: cur.etag! };
     const take = await store.setJSON(key, value, { onlyIfMatch: cur.etag! }); // older than 24 h: reuse the key
     if (take.modified) return { claimed: true };
   }

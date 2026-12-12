@@ -7,6 +7,11 @@ import { join, resolve } from "node:path";
 import { BlobsServer } from "@netlify/blobs/server";
 import { mintToken } from "../setup/mint.mjs";
 
+// W5 item 12: never let a real key from the shell reach a test, even a loopback mock. Set at import time, so these
+// dummies are also what vi.unstubAllEnvs() restores to.
+process.env.GITHUB_TOKEN = "test-github-token";
+process.env.ANTHROPIC_API_KEY = "test-anthropic-key";
+
 export const ROOT = resolve(import.meta.dirname, "..", "..");
 export const ANTHROPIC = () => process.env.MOCK_ANTHROPIC_URL || "http://127.0.0.1:54322"; // the A6 mock (random port set by tests/setup/global-mocks.mjs), never ANTHROPIC_BASE_URL (tests stub it)
 export const ORIGIN = "http://localhost:8888";

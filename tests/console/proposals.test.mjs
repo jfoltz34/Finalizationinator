@@ -152,7 +152,7 @@ describe("GET /api/proposals/:id and POST .../reject", () => {
   });
 
   it("executable files and red flags are shown", async () => {
-    const id = await makeOne("export const x = () => { document.body.innerHTML = 'x'; };\n", "src/app/hello.js");
+    const id = await makeOne("export const x = () => { document.body.innerHTML = 'x'; };\n", "src/ui/hello.js");
     const { proposal } = await (await getFn(get(`/api/proposals/${id}`, T.admin2), ctx({ id }))).json();
     expect(proposal.executable).toBe(true);
     expect(proposal.files[0].executable).toBe(true);

@@ -1,7 +1,8 @@
 // POST /api/agents/:name/jobs (console) — docs/13 v2 §4.5, docs/08 step loop (ADR-002). Owner: C1.
 // Order (§2.3): method → JSON/Origin → config → authfail → requireConsole → `jobs` rate limit → agent → Idempotency-Key →
 // body (32 KB, {task} 1-8000 chars) → Anthropic config (preview backstop: 503 outside production without a loopback
-// test override) → idempotent repeat? → global cap (3 queued/running) → create → audit job_start.
+// test override) → idempotent repeat? (peek, 200) → global cap (3 queued/running, 429; key not claimed) → claim
+// the key (a dangling claim is re-pointed with CAS) → create → audit job_start.
 // No Claude call here: the browser drives the job with POST /api/jobs/:id/step.
 import type { Config, Context } from "@netlify/functions";
 import bundle from "./_generated/agents.json" with { type: "json" };
@@ -9,7 +10,10 @@ import { HttpError } from "./_lib/auth.mts";
 import { AGENT_NAME_RE, consoleGate, errorResponse, json, readJson, requestIdOf } from "./_lib/http.mts";
 import { modelIdFor } from "./_lib/models.mts";
 import { anthropicConfig } from "./_lib/anthropic.mts";
-import { claimIdempotency, countActiveJobs, IDEM_KEY_RE, loadJob, MAX_STEPS, newJobId, saveNewJob, TOKEN_BUDGET, type Job } from "./_lib/proposals.mts";
+import {
+  claimIdempotency, countActiveJobs, IDEM_KEY_RE, loadJob, MAX_STEPS, newJobId, peekIdempotency, repointIdempotency, saveNewJob,
+  TOKEN_BUDGET, type Job,
+} from "./_lib/proposals.mts";
 import { tryAudit } from "./_lib/audit.mts";
 
 const ROUTE = "/api/agents/:name/jobs";
@@ -39,16 +43,27 @@ export default async (req: Request, context: Context): Promise<Response> => {
     await anthropicConfig(requestId); // a job that can never step is not created
     modelIdFor(agent.model); // L-4: refuse an unknown alias now, not at step 1
 
+    const repeat = (j: Job) => json({ jobId: j.id, status: j.status, step: j.step }, requestId, 200);
+    // D5-2: an idempotent repeat is answered first (even when the cap is full); the global cap is checked BEFORE the
+    // key is claimed, so a 429 never burns the key and the client can retry with the same Idempotency-Key.
+    if (idem) {
+      const seen = await peekIdempotency(caller.user.userId, idem);
+      const prev = seen ? await loadJob(seen) : null;
+      if (prev) return repeat(prev.j);
+    }
+    if (await countActiveJobs() >= MAX_ACTIVE_JOBS) throw new HttpError(429, "rate_limited", { "Retry-After": "60" });
+
     const jobId = newJobId();
     if (idem) {
       const claim = await claimIdempotency(caller.user.userId, idem, jobId);
       if (!claim.claimed) {
         const prev = await loadJob(claim.jobId);
-        if (prev) return json({ jobId: prev.j.id, status: prev.j.status, step: prev.j.step }, requestId, 200);
-        // the earlier request claimed the key but never stored its job: fall through and create ours under a fresh id
+        if (prev) return repeat(prev.j);
+        // The earlier request claimed the key but never stored its job: re-point the key at ours (CAS on the etag we
+        // read). Losing that race means a parallel request re-pointed it first: answer 409 so the client retries.
+        if (!(await repointIdempotency(caller.user.userId, idem, jobId, claim.etag))) throw new HttpError(409, "job_busy", { "Retry-After": "2" });
       }
     }
-    if (await countActiveJobs() >= MAX_ACTIVE_JOBS) throw new HttpError(429, "rate_limited", { "Retry-After": "60" });
 
     const now = new Date().toISOString();
     const job: Job = {
