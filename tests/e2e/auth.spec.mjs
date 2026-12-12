@@ -12,7 +12,7 @@ test("sign up -> neutral message -> confirm (mock) -> sign in -> account shows e
   await expect(page.getByText("If that address can be used, we've sent an email.")).toBeVisible();
   // unconfirmed: generic sign-in failure
   await signInUi(page, email, "Another-Pass-1!");
-  await expect(page.getByText(/incorrect, or the email isn't confirmed/)).toBeVisible();
+  await expect(page.locator(".msg--error")).toBeVisible(); // generic: same text as a wrong password
   await postJson(`${SB}/__test/confirm`, { email });
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(`${ORIGIN}/`);

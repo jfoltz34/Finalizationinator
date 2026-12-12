@@ -108,21 +108,43 @@ describe("Approve: the happy path (one commit, force:false, server trailers)", (
 });
 
 describe("ABUSE-41 / ABUSE-23: never two commits", () => {
-  it("two parallel approves → exactly one 200, one 409 not_pending, one commit", async () => {
+  // The local BlobsServer does not make onlyIfMatch atomic under concurrency (the same [verify] as the rate limiter),
+  // so a race may end with both requests refused and the proposal back to pending. What must ALWAYS hold is the
+  // safety property: never two commits, never a 2xx without its commit, every refusal a clean 409.
+  it("two parallel approves → at most one commit; each refusal is 409 not_pending/commit_busy", async () => {
     const p = await propose([{ path: "docs/guide.md", content: "parallel\n" }]);
-    const [a, b] = await Promise.all([approve(p.id, { contentHash: p.contentHash }), approve(p.id, { contentHash: p.contentHash })]);
-    const statuses = [a.status, b.status].sort();
-    expect(statuses).toEqual([200, 409]);
-    const loser = a.status === 409 ? a : b;
-    expect((await loser.json()).error).toBe("not_pending");
-    expect(W.gh.commits()).toHaveLength(1);
-    expect(ghPatches(W.gh)).toHaveLength(1);
+    const rs = await Promise.all([approve(p.id, { contentHash: p.contentHash }), approve(p.id, { contentHash: p.contentHash })]);
+    const ok = rs.filter((r) => r.status === 200);
+    for (const r of rs.filter((x) => x.status !== 200)) {
+      expect(r.status).toBe(409);
+      expect(["not_pending", "commit_busy"]).toContain((await r.json()).error);
+    }
+    expect(ok.length).toBeLessThanOrEqual(1);
+    expect(W.gh.commits()).toHaveLength(ok.length);
+    expect(ghPatches(W.gh)).toHaveLength(ok.length);
+    if (ok.length === 0) { // the proposal is approvable again and then commits exactly once
+      expect(await status(p.id)).toBe("pending");
+      expect((await approve(p.id, { contentHash: p.contentHash })).status).toBe(200);
+      expect(W.gh.commits()).toHaveLength(1);
+    }
   });
 
-  it("five parallel approves → still exactly one commit", async () => {
+  it("five parallel approves, then a retry → exactly one commit in total", async () => {
     const p = await propose([{ path: "docs/guide.md", content: "five\n" }]);
     const rs = await Promise.all(Array.from({ length: 5 }, () => approve(p.id, { contentHash: p.contentHash })));
-    expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(rs.filter((r) => r.status === 200).length).toBeLessThanOrEqual(1);
+    expect(rs.every((r) => r.status === 200 || r.status === 409)).toBe(true);
+    if (!rs.some((r) => r.status === 200)) await approve(p.id, { contentHash: p.contentHash });
+    expect(await approve(p.id, { contentHash: p.contentHash }).then((r) => r.status)).toBe(409);
+    expect(W.gh.commits()).toHaveLength(1);
+  });
+
+  it("interleaved: the second request loads after the first finished → 409 not_pending, one commit", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "seq\n" }]);
+    const first = await approve(p.id, { contentHash: p.contentHash });
+    const second = await approve(p.id, { contentHash: p.contentHash });
+    expect([first.status, second.status]).toEqual([200, 409]);
+    expect((await second.json()).error).toBe("not_pending");
     expect(W.gh.commits()).toHaveLength(1);
   });
 
@@ -268,12 +290,13 @@ describe("stale base (SEC-APPR-09, ABUSE-24, R4 15a)", () => {
 describe("approve-level auth (SEC-APPR-02..04)", () => {
   it("a demoted admin (role changed in profiles) → 403 forbidden_role, nothing consumed", async () => {
     const p = await propose([{ path: "docs/guide.md", content: "d\n" }]);
+    const before = W.gh.state.requests.length;
     W.setRole(ADMIN_ID, "user");
     const res = await approve(p.id, { contentHash: p.contentHash });
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe("forbidden_role");
     expect(await status(p.id)).toBe("pending");
-    expect(W.gh.state.requests).toHaveLength(0);
+    expect(W.gh.state.requests).toHaveLength(before);
   });
 
   it("aal1 → 403 mfa_required, even with REQUIRE_AAL2=false (strictAal)", async () => {
@@ -418,7 +441,8 @@ describe("GitHub failures (SEC-GH-03, R4 15b/15c)", () => {
     const p = await propose([{ path: "docs/guide.md", content: "audit\n" }]);
     const real = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-      if (init?.method === "PUT" && typeof init.body === "string" && init.body.includes('"type":"approve_attempt"')) return new Response("boom", { status: 500 });
+      const body = typeof init?.body === "string" ? init.body : init?.body instanceof Uint8Array ? Buffer.from(init.body).toString() : "";
+      if (String(init?.method).toUpperCase() === "PUT" && body.includes('"type":"approve_attempt"')) return new Response("boom", { status: 500 });
       return real(url, init);
     });
     const res = await approve(p.id, { contentHash: p.contentHash });

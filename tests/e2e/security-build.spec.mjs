@@ -1,5 +1,7 @@
 // Headers on every page and static route, and the scan-dist misconfiguration test (ABUSE-38/39; docs/10 §5).
 import { test, expect } from "@playwright/test";
+
+test.use({ serviceWorkers: "allow" }); // page errors from the PWA layer count too
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, symlinkSync, cpSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +32,7 @@ test("no CSP violations or console errors while browsing the public pages", asyn
   page.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.text())) problems.push(m.text()); });
   page.on("pageerror", (e) => problems.push(String(e)));
   await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.error("CSP:" + e.violatedDirective + " " + e.blockedURI)));
-  for (const path of ROUTES) { await page.goto(path); await page.waitForLoadState("networkidle"); }
+  for (const path of ROUTES) { await page.goto(path); await page.waitForLoadState("networkidle"); await page.waitForTimeout(1500); }
   expect(problems).toEqual([]);
 });
 

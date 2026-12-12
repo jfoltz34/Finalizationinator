@@ -24,6 +24,7 @@ test("admin: password sign-in is aal1 (/api/me mfaRequired), TOTP verify upgrade
 
 test("user without a factor: enrol shows a QR (data: URI) and the secret as text; verifying gives aal2", async ({ page }) => {
   await signInUi(page, "user@test.local", PASSWORD);
+  await expect(page).toHaveURL(`${ORIGIN}/`); // let the sign-in navigation finish before going on
   await open(page, "/auth/?mode=mfa");
   await expect(page.getByRole("heading", { name: "Set up two-step verification" })).toBeVisible();
   const qr = page.locator("img.qr");

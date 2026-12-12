@@ -4,11 +4,20 @@ import { test, expect } from "@playwright/test";
 test.use({ serviceWorkers: "allow" }); // the config blocks service workers elsewhere (the first-claim reload would race the other specs)
 import { PASSWORD, signInUi } from "./helpers.mjs";
 
+// The app reloads the page once when its worker first claims it (src/pwa/core.js), which destroys any evaluate in flight.
+// Poll until the page has a controller and survives a beat without navigating.
 async function swReady(page) {
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) await new Promise((r) => { navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }); setTimeout(r, 4000); });
-  });
+  const deadline = Date.now() + 20_000;
+  let stable = 0;
+  while (Date.now() < deadline) {
+    try {
+      const controlled = await page.evaluate(async () => { await navigator.serviceWorker.ready; return !!navigator.serviceWorker.controller; });
+      stable = controlled ? stable + 1 : 0;
+      if (stable >= 3) return;
+    } catch { stable = 0; /* navigation in flight */ }
+    await page.waitForTimeout(300);
+  }
+  throw new Error("service worker never took control of a stable page");
 }
 const cachedPaths = (page) => page.evaluate(async () => {
   const out = [];
@@ -38,6 +47,7 @@ test("service worker controls the page; sw.js and HTML are no-cache, hashed asse
 test("offline: the shell loads from the cache and the page still has its navigation", async ({ page, context }) => {
   await page.goto("/");
   await swReady(page);
+  await page.waitForLoadState("load");
   await page.reload(); // second load: SW is in control and has stored the shell
   await context.setOffline(true);
   await page.reload();

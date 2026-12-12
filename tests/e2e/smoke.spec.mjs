@@ -37,7 +37,11 @@ test("manifest has required fields and /api is never served by the SW cache", as
   expect(m).toMatchObject({ display: "standalone", start_url: "/", scope: "/" });
   expect(m.icons.some((i) => i.sizes === "512x512")).toBe(true);
   await page.goto("/");
-  await page.evaluate(async () => navigator.serviceWorker.ready);
+  for (let i = 0; i < 30; i++) { // survive the one-time reload when the worker first claims the page
+    try { if (await page.evaluate(async () => { await navigator.serviceWorker.ready; return !!navigator.serviceWorker.controller; })) break; } catch { /* navigating */ }
+    await page.waitForTimeout(300);
+  }
+  await page.waitForLoadState("load");
   const keys = await page.evaluate(async () => { const out = []; for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) out.push(new URL(r.url).pathname + new URL(r.url).search); return out; });
   expect(keys.filter((k) => k.startsWith("/api/"))).toEqual([]);
 });
