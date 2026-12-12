@@ -187,6 +187,20 @@ describe("POST /api/jobs/:id/step", () => {
     expect(W.anth.state.requests).toHaveLength(0);
   });
 
+  it("W7: the in-process try-lock held by another step in this instance → 409 job_busy (local), no Claude call", async () => {
+    const id = await newJob();
+    const release = prp.tryLocalLock(`job:${id}`);
+    expect(release).toBeTypeOf("function");
+    expect(prp.tryLocalLock(`job:${id}`)).toBeNull(); // a second taker is refused while it is held
+    const res = await step(id, { expectStep: 0 });
+    release();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("job_busy");
+    expect(res.headers.get("retry-after")).toBeTruthy();
+    expect(W.anth.state.requests).toHaveLength(0);
+    expect(prp.tryLocalLock(`job:${id}`)).toBeTypeOf("function"); // released: free again
+  });
+
   it("an expired lock (crashed step) is taken over", async () => {
     const id = await newJob();
     await getStore({ name: "jobs", consistency: "strong" }).setJSON(`dev:lock/${id}`, { until: new Date(Date.now() - 1000).toISOString(), owner: "crashed" });

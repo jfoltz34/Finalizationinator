@@ -179,6 +179,22 @@ describe("ABUSE-41 / ABUSE-23: never two commits", () => {
     expect(W.gh.state.requests).toHaveLength(0);
   });
 
+  it("W7: the in-process try-lock held → 409 not_pending, audited approve_denied with stage \"local\"; proposal and GitHub untouched", async () => {
+    const p = await propose([{ path: "docs/guide.md", content: "local\n" }]);
+    const release = prp.tryLocalLock(`prp:${p.id}`);
+    expect(release).toBeTypeOf("function");
+    const ghBefore = W.gh.state.requests.length; // proposing read the base commit; the refused approve must add nothing
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    release();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("not_pending");
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.state.requests).toHaveLength(ghBefore);
+    const denied = (await auditTypes()).find((e) => e.type === "approve_denied" && e.data.proposalId === p.id);
+    expect(denied.data).toMatchObject({ stage: "local" });
+    expect(denied.code ?? denied.data.code).toBe("not_pending");
+  });
+
   it("a crashed approve whose lease expired can be approved again (main unchanged → commit)", async () => {
     const p = await storeRaw({ status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString() });
     const res = await approve(p.id, { contentHash: p.contentHash });
