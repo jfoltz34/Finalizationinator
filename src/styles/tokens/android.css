@@ -1,0 +1,169 @@
+/* Android / Material 3 token set. Scope: html[data-platform="android"].
+   Seed #1F6B5C (placeholder, brand seed undecided), SchemeTonalSpot, contrast 0.
+   Roles taken from knowledge/ui-designer-android-material/examples/01-color-scheme-from-seed/colors.css.
+   Shared names (same as ios.css): see A7/A8 brief. No external fonts, no url(), CSP-safe.
+
+   Contrast (WCAG ratios, computed; min 4.5 text, 3 UI parts)       light   dark
+   text on bg / surface                                            16.31/15.47  14.34/13.26
+   text-muted on bg / surface / surface-raised                      8.89/8.43/8.00  10.89/10.07/9.63
+   on-accent on accent                                              6.44   7.72
+   accent as text on bg / surface                                   6.14/5.83  10.91/10.09
+   danger as text on bg / surface                                   6.16/5.85  10.89/10.07
+   on-diff-add on diff-add / on-diff-del on diff-del                13.28/13.26  9.50/10.06
+   text on diff-add / diff-del                                      13.24/13.23  9.52/10.08
+   focus on bg / surface / diff-add / diff-del (need 3)             6.14/5.83/4.98/4.98  10.91/10.09/7.24/7.67
+   outline on bg / surface (need 3)                                 4.29/4.07  5.84/5.40
+   success, warning as text on surface                              5.92/5.83  10.28/10.19
+   on-selected on selected                                          7.26   7.26
+   Diff lines MUST also carry a + / - marker (colour is never the only signal);
+   status colours MUST be paired with an icon and text. */
+
+html[data-platform="android"] {
+  /* Type, M3: Roboto then system stack (no web fonts). */
+  --font-body: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Roboto Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size-body: 16px;
+  --line-height-body: 24px;
+  --font-size-label: 14px;
+  --font-size-title: 22px;
+  --font-weight-medium: 500;
+
+  /* Space, 4 px base: 4 8 12 16 24 32. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Shape scale: card = medium (12), button = full (pill). */
+  --radius-card: 12px;
+  --radius-button: 9999px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 28px;
+
+  /* Elevation mostly tonal (surface colours above); shadows kept light. */
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 3px 1px rgb(0 0 0 / 0.15);
+  --elevation-2: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 6px 2px rgb(0 0 0 / 0.15);
+
+  /* Motion: emphasized easing, short. */
+  --motion-easing: cubic-bezier(0.2, 0, 0, 1);
+  --motion-duration: 250ms;
+
+  /* Touch target (48 dp). */
+  --target-min: 48px;
+  --focus-ring: 3px solid var(--color-focus);
+  --focus-offset: 2px;
+
+  color-scheme: light;
+  --color-bg: #f5fbf7;
+  --color-surface: #eff5f1;
+  --color-surface-raised: #e9efec;
+  --color-text: #171d1b;
+  --color-text-muted: #3f4946;
+  --color-accent: #086b5a;
+  --color-on-accent: #ffffff;
+  --color-danger: #ba1a1a;
+  --color-on-danger: #ffffff;
+  --color-diff-add: #c4ecd0;
+  --color-on-diff-add: #00210f;
+  --color-diff-del: #ffdad6;
+  --color-on-diff-del: #410002;
+  --color-focus: #086b5a;
+  --color-outline: #6f7975;
+  --color-success: #1b6b3a;
+  --color-warning: #7a5900;
+  --color-selected: #cde8df;
+  --color-on-selected: #334b45;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-platform="android"]:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #0e1513;
+    --color-surface: #171d1b;
+    --color-surface-raised: #1b211f;
+    --color-text: #dee4e0;
+    --color-text-muted: #bfc9c4;
+    --color-accent: #85d6c1;
+    --color-on-accent: #00382e;
+    --color-danger: #ffb4ab;
+    --color-on-danger: #690005;
+    --color-diff-add: #0f3d22;
+    --color-on-diff-add: #c4ecd0;
+    --color-diff-del: #5c1a17;
+    --color-on-diff-del: #ffdad6;
+    --color-focus: #85d6c1;
+    --color-outline: #89938f;
+    --color-success: #8fd9a3;
+    --color-warning: #f2c14e;
+    --color-selected: #334b45;
+    --color-on-selected: #cde8df;
+  }
+}
+
+html[data-platform="android"][data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #0e1513;
+  --color-surface: #171d1b;
+  --color-surface-raised: #1b211f;
+  --color-text: #dee4e0;
+  --color-text-muted: #bfc9c4;
+  --color-accent: #85d6c1;
+  --color-on-accent: #00382e;
+  --color-danger: #ffb4ab;
+  --color-on-danger: #690005;
+  --color-diff-add: #0f3d22;
+  --color-on-diff-add: #c4ecd0;
+  --color-diff-del: #5c1a17;
+  --color-on-diff-del: #ffdad6;
+  --color-focus: #85d6c1;
+  --color-outline: #89938f;
+  --color-success: #8fd9a3;
+  --color-warning: #f2c14e;
+  --color-selected: #334b45;
+  --color-on-selected: #cde8df;
+}
+
+html[data-platform="android"][data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (prefers-contrast: more) {
+  html[data-platform="android"] {
+    --color-text-muted: var(--color-text);
+    --color-outline: var(--color-text);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-platform="android"] {
+    --motion-duration: 0.01ms;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-platform="android"] {
+    --color-bg: Canvas;
+    --color-surface: Canvas;
+    --color-surface-raised: Canvas;
+    --color-text: CanvasText;
+    --color-text-muted: CanvasText;
+    --color-accent: LinkText;
+    --color-on-accent: Canvas;
+    --color-danger: CanvasText;
+    --color-on-danger: Canvas;
+    --color-diff-add: Canvas;
+    --color-on-diff-add: CanvasText;
+    --color-diff-del: Canvas;
+    --color-on-diff-del: CanvasText;
+    --color-focus: Highlight;
+    --color-outline: CanvasText;
+    --color-selected: Highlight;
+    --color-on-selected: HighlightText;
+    --elevation-1: none;
+    --elevation-2: none;
+  }
+}

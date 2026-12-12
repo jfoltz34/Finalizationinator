@@ -1,0 +1,215 @@
+/* iOS (Liquid Glass) design tokens: Supplement Export QA PWA.
+   Owner: Sable (ui-designer-apple-liquid-glass). Consumers: app shell, auth forms,
+   agent cards, chat, diff viewer, Approve dialog (frontend-engineer).
+   Scope: [data-platform="ios"], set on <html> by src/app (BASELINE L-1). The :where(:root)
+   block holds neutral defaults at ZERO specificity so android.css and the "other" platform
+   always win/ignore them. No external fonts or images (CSP): system font stack only.
+
+   Shared token NAMES (identical in android.css; components use only these):
+   --color-bg --color-surface --color-text --color-text-muted --color-accent --color-on-accent
+   --color-danger --color-diff-add --color-diff-del --color-focus
+   --radius-card --radius-button --space-1..6 --font-body --font-mono --elevation-1 --elevation-2
+   iOS-only extras (ignored elsewhere): --color-diff-add-bg --color-diff-del-bg --color-focus-halo
+   --color-separator --color-success --color-warning --color-surface-raised --glass-* --target-min
+   --radius-sm|md|lg|xl --space-7|8 --motion-*.
+
+   Contrast (WCAG 2.2, composited over the 8 sRGB cube corners for glass): see the table in
+   docs/design or run: node <scratchpad>/A7/check-ios.mjs. Colour values are project choices,
+   not Apple's system RGB values. Muted text is a SOLID colour, never opacity.
+   Light and dark blocks below are duplicated on purpose (plain CSS has no mixins): keep them identical. */
+
+/* ---------- neutral defaults (any platform, specificity 0) ---------- */
+:where(:root) {
+  --color-bg: #f2f2f7;
+  --color-surface: #ffffff;
+  --color-text: #1c1c1e;
+  --color-text-muted: #3c3c43;
+  --color-accent: #0a4fb3;
+  --color-on-accent: #ffffff;
+  --color-danger: #b3261e;
+  --color-diff-add: #1b6e2e;
+  --color-diff-del: #b3261e;
+  --color-focus: #1c1c1e;
+  --radius-card: 20px;
+  --radius-button: 12px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+  --font-body: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --elevation-1: 0 1px 3px rgb(0 0 0 / 0.14);
+  --elevation-2: 0 8px 32px rgb(0 0 0 / 0.18);
+}
+
+/* ---------- iOS, light (default) ---------- */
+[data-platform="ios"] {
+  color-scheme: light dark;
+
+  /* semantic colour roles */
+  --color-bg: #f2f2f7;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-text: #1c1c1e;
+  --color-text-muted: #3c3c43;
+  --color-accent: #0a4fb3;
+  --color-on-accent: #ffffff;
+  --color-danger: #b3261e;
+  --color-success: #1b6e2e;
+  --color-warning: #8a5a00;
+  --color-focus: #1c1c1e;            /* 3 px ring; always drawn with --color-focus-halo outside it */
+  --color-focus-halo: #ffffff;
+  --color-separator: rgb(60 60 67 / 0.36);
+
+  /* diff: marker/text colour on a tinted row; the +/- character is ALWAYS rendered too */
+  --color-diff-add: #1b6e2e;
+  --color-diff-add-bg: #e3f4e6;
+  --color-diff-del: #b3261e;
+  --color-diff-del-bg: #fde8e6;
+
+  /* glass recipe inputs (controls and navigation only; never paragraphs) */
+  --glass-tint: 255 255 255;         /* r g b */
+  --glass-alpha-bar: 0.72;           /* toolbar, tab bar */
+  --glass-alpha-sheet: 0.86;         /* sheets, dialogs, popovers */
+  --glass-alpha-selected: 0.92;      /* selected-tab capsule */
+  --glass-blur: 20px;
+  --glass-saturate: 180%;
+  --glass-backdrop: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  --glass-edge: rgb(255 255 255 / 0.55);       /* 1 px specular border */
+  --glass-highlight: rgb(255 255 255 / 0.7);   /* inset top highlight */
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.18);
+
+  /* type: system stack only (no web fonts); rem so user font size scales it */
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --font-size-body: 1.0625rem;       /* 17 pt */
+  --font-size-footnote: 0.8125rem;   /* 13 pt */
+  --font-size-tab-label: 0.6875rem;  /* 11 pt, iOS minimum */
+  --font-size-title-large: 2.125rem; /* 34 pt */
+  --font-size-title: 1.0625rem;      /* 17 pt semibold */
+
+  /* space (4 px base), radius, size */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px;
+  --radius-sm: 10px; --radius-md: 14px; --radius-lg: 22px; --radius-xl: 28px;
+  --radius-card: 22px;
+  --radius-button: 999px;            /* capsule, as iOS 26 controls */
+  --radius-capsule: 999px;
+  --target-min: 44px;
+  --tabbar-height: 62px;
+  --toolbar-height: 52px;
+
+  /* elevation */
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.08);
+  --elevation-2: var(--glass-shadow);
+
+  /* motion (zeroed below under reduced motion) */
+  --motion-fast: 150ms;
+  --motion-base: 280ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---------- iOS, dark: system preference ---------- */
+@media (prefers-color-scheme: dark) {
+  [data-platform="ios"]:not([data-theme="light"]) {
+    --color-bg: #000000;
+    --color-surface: #1c1c1e;
+    --color-surface-raised: #2c2c2e;
+    --color-text: #ffffff;
+    --color-text-muted: #d1d1d6;
+    --color-accent: #7ab8ff;
+    --color-on-accent: #00203f;
+    --color-danger: #ff9a93;
+    --color-success: #7be08f;
+    --color-warning: #ffcb6b;
+    --color-focus: #ffffff;
+    --color-focus-halo: #000000;
+    --color-separator: rgb(235 235 245 / 0.3);
+    --color-diff-add: #7be08f;
+    --color-diff-add-bg: #12301a;
+    --color-diff-del: #ff9a93;
+    --color-diff-del-bg: #3d1512;
+    --glass-tint: 28 28 30;
+    --glass-alpha-bar: 0.8;
+    --glass-alpha-sheet: 0.9;
+    --glass-alpha-selected: 0.9;
+    --glass-edge: rgb(255 255 255 / 0.22);
+    --glass-highlight: rgb(255 255 255 / 0.18);
+    --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+    --elevation-1: 0 1px 2px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
+  }
+}
+
+/* ---------- iOS, dark: explicit hook (QA, /design page; no visible toggle) ---------- */
+[data-platform="ios"][data-theme="dark"] {
+  --color-bg: #000000;
+  --color-surface: #1c1c1e;
+  --color-surface-raised: #2c2c2e;
+  --color-text: #ffffff;
+  --color-text-muted: #d1d1d6;
+  --color-accent: #7ab8ff;
+  --color-on-accent: #00203f;
+  --color-danger: #ff9a93;
+  --color-success: #7be08f;
+  --color-warning: #ffcb6b;
+  --color-focus: #ffffff;
+  --color-focus-halo: #000000;
+  --color-separator: rgb(235 235 245 / 0.3);
+  --color-diff-add: #7be08f;
+  --color-diff-add-bg: #12301a;
+  --color-diff-del: #ff9a93;
+  --color-diff-del-bg: #3d1512;
+  --glass-tint: 28 28 30;
+  --glass-alpha-bar: 0.8;
+  --glass-alpha-sheet: 0.9;
+  --glass-alpha-selected: 0.9;
+  --glass-edge: rgb(255 255 255 / 0.22);
+  --glass-highlight: rgb(255 255 255 / 0.18);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
+}
+
+/* ---------- Fallbacks: glass becomes a solid surface ---------- */
+/* Increased contrast: opaque glass, strongest muted text, visible edges. */
+@media (prefers-contrast: more) {
+  [data-platform="ios"] {
+    --glass-alpha-bar: 1; --glass-alpha-sheet: 1; --glass-alpha-selected: 1;
+    --glass-backdrop: none;
+    --glass-highlight: transparent;
+    --color-text-muted: var(--color-text);
+    --glass-edge: var(--color-text);
+    --color-separator: var(--color-text);
+  }
+}
+/* Reduced transparency: same, keeps normal muted text. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-platform="ios"] {
+    --glass-alpha-bar: 1; --glass-alpha-sheet: 1; --glass-alpha-selected: 1;
+    --glass-backdrop: none;
+    --glass-highlight: transparent;
+  }
+}
+/* No backdrop-filter support: glass falls back to opaque. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-platform="ios"] {
+    --glass-alpha-bar: 1; --glass-alpha-sheet: 1; --glass-alpha-selected: 1;
+    --glass-backdrop: none;
+  }
+}
+/* Reduced motion: no animated transitions from tokens. */
+@media (prefers-reduced-motion: reduce) {
+  [data-platform="ios"] { --motion-fast: 0ms; --motion-base: 0ms; }
+}
+/* Forced colours: hand every role to the system palette; diff rows rely on +/- markers and a border. */
+@media (forced-colors: active) {
+  [data-platform="ios"] {
+    --color-bg: Canvas; --color-surface: Canvas; --color-surface-raised: Canvas;
+    --color-text: CanvasText; --color-text-muted: CanvasText;
+    --color-accent: LinkText; --color-on-accent: Canvas;
+    --color-danger: CanvasText; --color-success: CanvasText; --color-warning: CanvasText;
+    --color-diff-add: CanvasText; --color-diff-del: CanvasText;
+    --color-diff-add-bg: Canvas; --color-diff-del-bg: Canvas;
+    --color-focus: Highlight; --color-focus-halo: Canvas;
+    --color-separator: CanvasText;
+    --glass-alpha-bar: 1; --glass-alpha-sheet: 1; --glass-alpha-selected: 1;
+    --glass-backdrop: none; --glass-edge: CanvasText; --glass-highlight: transparent;
+    --glass-shadow: none; --elevation-1: none; --elevation-2: none;
+  }
+}
