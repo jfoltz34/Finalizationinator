@@ -8,13 +8,16 @@
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
     "build:agents": "node -e \"const fs=require('node:fs');if(fs.existsSync('scripts/build-agents.mjs')){require('node:child_process').execFileSync(process.execPath,['scripts/build-agents.mjs'],{stdio:'inherit'})}else if(process.env.NETLIFY){console.error('scripts/build-agents.mjs is missing');process.exit(1)}else{console.warn('build-agents.mjs not present yet: skipped')}\"",
-    "build": "npm run build:agents && vite build && node scripts/write-headers.mjs",
+    "build": "npm run build:agents && vite build && node scripts/write-headers.mjs && npm run scan:dist",
     "preview": "vite preview --port 5173 --strictPort",
     "start": "node scripts/dev-local.mjs",
     "start:built": "npm run build && node scripts/dev-local.mjs",
     "mocks": "node tests/mocks/start-all.mjs",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --trace off",
+    "test:mocks": "node --test tests/mocks/smoke.mjs",
+    "start:e2e": "npm run build && node scripts/dev-local.mjs",
+    "scan:dist": "node scripts/scan-dist.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.13",
@@ -25,6 +28,7 @@
     "@axe-core/playwright": "4.14.1",
     "@electric-sql/pglite": "0.6.3",
     "@netlify/functions": "7.0.0",
+    "@playwright/test": "1.63.0",
     "playwright": "1.63.0",
     "smol-toml": "1.9.1",
     "vite": "8.4.2",

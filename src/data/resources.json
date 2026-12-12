@@ -1,0 +1,1318 @@
+[
+  {
+    "group": "Project",
+    "title": "Finalizationinator on GitHub",
+    "url": "https://github.com/jfoltz34/Finalizationinator",
+    "why": "This project's source repository; Approve commits land on main here.",
+    "official": true
+  },
+  {
+    "group": "Project",
+    "title": "Netlify MCP and API directory",
+    "url": "https://mcp-api.netlify.app/",
+    "why": "Directory where the eCFR API was found; listed as a project reference.",
+    "official": false
+  },
+  {
+    "group": "Data APIs",
+    "title": "eCFR API documentation",
+    "url": "https://www.ecfr.gov/developers/documentation/api/v1",
+    "why": "Source for US regulation text (21 CFR) cited in rule packs.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "eCFR: Title 21 current text",
+    "url": "https://www.ecfr.gov/current/title-21",
+    "why": "Read 21 CFR parts 1, 101, 111, 117, 190 directly.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA APIs",
+    "url": "https://open.fda.gov/apis/",
+    "why": "Entry point for the food enforcement (recalls) and CAERS endpoints.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA authentication and API keys",
+    "url": "https://open.fda.gov/apis/authentication/",
+    "why": "API key use and request limits; a key avoids the shared per-IP cap.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA query syntax",
+    "url": "https://open.fda.gov/apis/query-syntax/",
+    "why": "How search, count and limit parameters are written.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA query parameters",
+    "url": "https://open.fda.gov/apis/query-parameters/",
+    "why": "search, count, limit and skip parameter reference.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA advanced syntax",
+    "url": "https://open.fda.gov/apis/advanced-syntax/",
+    "why": "AND/OR, grouping and phrase matching in searches.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA dates and ranges",
+    "url": "https://open.fda.gov/apis/dates-and-ranges/",
+    "why": "Date range searches for recall and event dates.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA wildcard search",
+    "url": "https://open.fda.gov/apis/wildcard-search/",
+    "why": "Prefix wildcards when matching product or firm names.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA missing values",
+    "url": "https://open.fda.gov/apis/missing-values/",
+    "why": "How to search for records missing a field.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA paging",
+    "url": "https://open.fda.gov/apis/paging/",
+    "why": "Paging through large result sets.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA anatomy of a response",
+    "url": "https://open.fda.gov/apis/anatomy-of-a-response/",
+    "why": "Shape of the meta and results blocks the proxy parses.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA food enforcement (recalls)",
+    "url": "https://open.fda.gov/apis/food/enforcement/",
+    "why": "Food recall endpoint and its searchable fields.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA food enforcement: how to use",
+    "url": "https://open.fda.gov/apis/food/enforcement/how-to-use-the-endpoint/",
+    "why": "Worked usage notes for the recall endpoint.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA food adverse events (CAERS)",
+    "url": "https://open.fda.gov/apis/food/event/",
+    "why": "Adverse event reports for foods and dietary supplements.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA: recalls (res) dataset",
+    "url": "https://open.fda.gov/data/res/",
+    "why": "Background on the recall enterprise system data.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "openFDA: HFCS data",
+    "url": "https://open.fda.gov/data/hfcs/",
+    "why": "Background on the Human Foods Complaint System data.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "USITC DataWeb API guide",
+    "url": "https://www.usitc.gov/applications/dataweb/api/dataweb_query_api.html",
+    "why": "Token, saved queries and runReport for US export statistics.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "USITC DataWeb Swagger UI",
+    "url": "https://datawebws.usitc.gov/dataweb/swagger-ui/index.html",
+    "why": "Machine-readable DataWeb API description.",
+    "official": true
+  },
+  {
+    "group": "Data APIs",
+    "title": "USITC Harmonized Tariff Schedule",
+    "url": "https://hts.usitc.gov/",
+    "why": "US import tariff lines; HS-6 is shared with destination tariffs.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify documentation",
+    "url": "https://docs.netlify.com/",
+    "why": "Hosting, Functions, Blobs and deploys used by this app.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify Functions overview",
+    "url": "https://docs.netlify.com/build/functions/overview/",
+    "why": "How the /api/* functions run and their limits.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify Functions: get started",
+    "url": "https://docs.netlify.com/build/functions/get-started/",
+    "why": "Writing and routing a function.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify background functions",
+    "url": "https://docs.netlify.com/build/functions/background-functions/",
+    "why": "Long-running functions; may not exist on the Free plan.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify scheduled functions",
+    "url": "https://docs.netlify.com/build/functions/scheduled-functions/",
+    "why": "Cron-style cleanup of old job data.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify function logs",
+    "url": "https://docs.netlify.com/build/functions/logs/",
+    "why": "Where to read function logs when debugging.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify Blobs",
+    "url": "https://docs.netlify.com/build/data-and-storage/netlify-blobs/",
+    "why": "Storage for cache, jobs, proposals and audit records.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify environment variables overview",
+    "url": "https://docs.netlify.com/build/environment-variables/overview/",
+    "why": "Where secrets live and how scopes work.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify environment variables: get started",
+    "url": "https://docs.netlify.com/build/environment-variables/get-started/",
+    "why": "Setting variables per scope and context.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify file-based configuration (netlify.toml)",
+    "url": "https://docs.netlify.com/configure-builds/file-based-configuration/",
+    "why": "Build, functions and redirect settings.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify custom headers",
+    "url": "https://docs.netlify.com/manage/routing/headers/",
+    "why": "How the generated _headers file (CSP) is applied.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify manage deploys",
+    "url": "https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/",
+    "why": "Deploys, previews and rollback.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify secrets scanning",
+    "url": "https://docs.netlify.com/security/secure-access-to-sites/secrets-scanning/",
+    "why": "Build check that blocks leaked secrets.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify rate limiting",
+    "url": "https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/",
+    "why": "Platform-level rate limit options.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify pricing",
+    "url": "https://www.netlify.com/pricing/",
+    "why": "Check Free plan limits (ADR-002).",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify credit-based plan billing",
+    "url": "https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/",
+    "why": "How usage is billed on current plans.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify CLI: dev command",
+    "url": "https://github.com/netlify/cli/blob/main/docs/commands/dev.md",
+    "why": "Local testing with netlify dev.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Netlify CLI: env command",
+    "url": "https://github.com/netlify/cli/blob/main/docs/commands/env.md",
+    "why": "Managing env vars from the CLI.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase Auth guide",
+    "url": "https://supabase.com/docs/guides/auth",
+    "why": "Sign-in service that replaced the shared password gate.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase JWTs",
+    "url": "https://supabase.com/docs/guides/auth/jwts",
+    "why": "Claims in access tokens that Functions verify.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase JWT signing keys",
+    "url": "https://supabase.com/docs/guides/auth/signing-keys",
+    "why": "JWKS keys used to verify tokens.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase API keys",
+    "url": "https://supabase.com/docs/guides/api/api-keys",
+    "why": "Publishable versus secret keys (only publishable is used).",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase migrating to new API keys",
+    "url": "https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys",
+    "why": "Background on the publishable key format.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase Row Level Security",
+    "url": "https://supabase.com/docs/guides/database/postgres/row-level-security",
+    "why": "RLS policy on the profiles table.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase MFA (TOTP)",
+    "url": "https://supabase.com/docs/guides/auth/auth-mfa",
+    "why": "Authenticator-app enrolment required for the console.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase redirect URLs",
+    "url": "https://supabase.com/docs/guides/auth/redirect-urls",
+    "why": "Allowed redirect URLs for sign-in and reset.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase Login with Google",
+    "url": "https://supabase.com/docs/guides/auth/social-login/auth-google",
+    "why": "Google provider setup for sign-in.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "supabase-js auth reference",
+    "url": "https://supabase.com/docs/reference/javascript/auth-api",
+    "why": "signUp, signInWithPassword, MFA and session calls.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase PKCE flow",
+    "url": "https://supabase.com/docs/guides/auth/sessions/pkce-flow",
+    "why": "Why the browser client uses the PKCE flow.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase OAuth flows",
+    "url": "https://supabase.com/docs/guides/auth/oauth-server/oauth-flows",
+    "why": "How OAuth sign-in exchanges a code for a session.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase password security",
+    "url": "https://supabase.com/docs/guides/auth/password-security",
+    "why": "Password strength and leaked-password options.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase going into production",
+    "url": "https://supabase.com/docs/guides/deployment/going-into-prod",
+    "why": "Production checklist for the owner.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase React quickstart",
+    "url": "https://supabase.com/docs/guides/getting-started/tutorials/with-react",
+    "why": "Reference for client setup patterns.",
+    "official": true
+  },
+  {
+    "group": "Platform",
+    "title": "Supabase advisor: RLS and user metadata",
+    "url": "https://supabase.com/docs/guides/observability/advisors?queryGroups=lint&lint=0015_rls_references_user_metadata",
+    "why": "Why roles are never read from user metadata.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude API documentation",
+    "url": "https://platform.claude.com/docs/",
+    "why": "Home of the Messages API docs used by the Agent Console.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude Messages API",
+    "url": "https://platform.claude.com/docs/en/api/messages",
+    "why": "Request and response shapes for chat.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude API errors",
+    "url": "https://platform.claude.com/docs/en/api/errors",
+    "why": "Error types and how to map them.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude handling stop reasons",
+    "url": "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+    "why": "How to react to stop_reason values.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude streaming",
+    "url": "https://platform.claude.com/docs/en/build-with-claude/streaming",
+    "why": "SSE events relayed to the chat UI.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude models overview",
+    "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
+    "why": "Model IDs behind the opus, sonnet and haiku aliases.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude prompt caching",
+    "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "why": "Caches the large agent system block between turns.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude tool use overview",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview",
+    "why": "How agents call read_repo_file and propose_changes.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude: define tools",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+    "why": "Tool schema format.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude: handle tool calls",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+    "why": "Returning tool results to the model.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude: parallel tool use",
+    "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use",
+    "why": "Handling several tool calls in one turn.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude prompting best practices",
+    "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+    "why": "Guidance for writing agent prompts.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude system prompts",
+    "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/system-prompts",
+    "why": "Writing the system block for each agent.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude: define success criteria",
+    "url": "https://platform.claude.com/docs/en/test-and-evaluate/define-success",
+    "why": "Evaluating agent changes.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Claude: develop tests",
+    "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+    "why": "Building eval cases for agents.",
+    "official": true
+  },
+  {
+    "group": "Claude API",
+    "title": "Anthropic: building effective agents",
+    "url": "https://www.anthropic.com/research/building-effective-agents",
+    "why": "Orchestration patterns the team follows.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: repository contents",
+    "url": "https://docs.github.com/en/rest/repos/contents",
+    "why": "Read files for the read_repo_file tool.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: Git database",
+    "url": "https://docs.github.com/en/rest/git",
+    "why": "Blobs, trees, commits and refs used by Approve.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: blobs",
+    "url": "https://docs.github.com/en/rest/git/blobs",
+    "why": "Create blobs for each changed file.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: trees",
+    "url": "https://docs.github.com/en/rest/git/trees",
+    "why": "Build the new tree for the commit.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: commits",
+    "url": "https://docs.github.com/en/rest/git/commits",
+    "why": "Create the single approved commit.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: refs",
+    "url": "https://docs.github.com/en/rest/git/refs",
+    "why": "Fast-forward main without force.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: getting started",
+    "url": "https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api",
+    "why": "Headers, versions and authentication basics.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: API versions",
+    "url": "https://docs.github.com/en/rest/about-the-rest-api/api-versions",
+    "why": "Pinning the X-GitHub-Api-Version header.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub REST: rate limits",
+    "url": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+    "why": "Limits that apply to the token.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub: managing personal access tokens",
+    "url": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "why": "Creating the fine-grained PAT (ADR-003).",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub: fine-grained PAT permissions",
+    "url": "https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens",
+    "why": "Confirms Contents read/write is enough.",
+    "official": true
+  },
+  {
+    "group": "GitHub REST",
+    "title": "GitHub: token expiration and revocation",
+    "url": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation",
+    "why": "Rotating the token at least every 90 days.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: Progressive web apps",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps",
+    "why": "Overview of installable web apps.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: making PWAs installable",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable",
+    "why": "Manifest and install criteria.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: installing PWAs",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing",
+    "why": "Install flows on each platform.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: PWA caching",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Caching",
+    "why": "Caching strategies for the service worker.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: offline and background operation",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Offline_and_background_operation",
+    "why": "What works offline and in the background.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: trigger the install prompt",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Trigger_install_prompt",
+    "why": "Custom install button on Android.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: manifest reference",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/",
+    "why": "Every web app manifest member.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: using service workers",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers",
+    "why": "Service worker lifecycle and updates.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: storage quotas and eviction",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria",
+    "why": "Why offline data can be evicted.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: AbortSignal.timeout",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static",
+    "why": "Timeouts on every upstream call.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: Using Fetch",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch",
+    "why": "Fetch usage and error handling.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: Node.textContent",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/API/Node/textContent",
+    "why": "Safe rendering of untrusted text.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: dialog element",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog",
+    "why": "Modal dialogs, including the Approve dialog.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: ARIA live regions",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions",
+    "why": "Announcing streamed chat output.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: env() safe-area values",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/env",
+    "why": "Notch and home-indicator insets.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: backdrop-filter",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/backdrop-filter",
+    "why": "Glass effect on iPhone styling.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "MDN: Retry-After header",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After",
+    "why": "Honoured when upstream APIs return 429 or 503.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "web.dev: install criteria",
+    "url": "https://web.dev/articles/install-criteria",
+    "why": "What makes a PWA installable.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "web.dev: learn PWA, web app manifest",
+    "url": "https://web.dev/learn/pwa/web-app-manifest",
+    "why": "Manifest walkthrough.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "web.dev: learn PWA, serving",
+    "url": "https://web.dev/learn/pwa/serving",
+    "why": "Caching and serving offline.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "web.dev: learn PWA, update",
+    "url": "https://web.dev/learn/pwa/update",
+    "why": "Updating an installed PWA.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "Chrome: edge-to-edge on Android",
+    "url": "https://developer.chrome.com/docs/css-ui/edge-to-edge",
+    "why": "Layout under system bars on Android Chrome.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "WCAG 2.2: contrast (minimum)",
+    "url": "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum",
+    "why": "Text contrast target for AA.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "WCAG 2.2: non-text contrast",
+    "url": "https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast",
+    "why": "Contrast for controls and focus rings.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "WCAG 2.2: focus visible",
+    "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html",
+    "why": "Keyboard focus must be visible.",
+    "official": true
+  },
+  {
+    "group": "Web and PWA",
+    "title": "WCAG 2.2: target size (minimum)",
+    "url": "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum",
+    "why": "Minimum touch target size.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple Human Interface Guidelines",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/",
+    "why": "Design rules for the iPhone and iPad experience.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Materials (Liquid Glass)",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/materials",
+    "why": "Glass surfaces and fallbacks.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Tab bars",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/tab-bars",
+    "why": "Primary navigation on iPhone.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Toolbars",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/toolbars",
+    "why": "Top and bottom bar behaviour.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Sheets",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/sheets",
+    "why": "Modal sheets for the approve flow.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Alerts",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/alerts",
+    "why": "Confirmation wording and layout.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Action sheets",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/action-sheets",
+    "why": "Choosing among actions.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Accessibility",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
+    "why": "Apple accessibility expectations.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: VoiceOver",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/voiceover",
+    "why": "Screen reader behaviour on iOS.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Color",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/color",
+    "why": "Colour and contrast guidance.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Dark Mode",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/dark-mode",
+    "why": "Dark theme rules.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Typography",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/typography",
+    "why": "Type scale and Dynamic Type.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Layout",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/layout",
+    "why": "Margins, safe areas and spacing.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Buttons",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/buttons",
+    "why": "Button sizes and roles.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Gestures",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/gestures",
+    "why": "Touch gesture conventions.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Loading",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/loading",
+    "why": "Progress and loading states.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Feedback",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/feedback",
+    "why": "Communicating status to users.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Writing",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/writing",
+    "why": "Interface text guidance.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Entering data",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/entering-data",
+    "why": "Forms and text entry.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Onboarding",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/onboarding",
+    "why": "First-run help.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Navigation and search",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/navigation-and-search",
+    "why": "Navigation structure.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: Searching",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/searching",
+    "why": "Search patterns.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: App icons",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/app-icons",
+    "why": "Home Screen icon design.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple HIG: SF Symbols",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/sf-symbols",
+    "why": "Icon set reference.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple: Liquid Glass overview",
+    "url": "https://developer.apple.com/documentation/technologyoverviews/liquid-glass",
+    "why": "What Liquid Glass is.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Apple: adopting Liquid Glass",
+    "url": "https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass",
+    "why": "How to adopt it.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Material Web components",
+    "url": "https://material-web.dev/components/",
+    "why": "Material 3 component reference for Android styling.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Material Web theming",
+    "url": "https://github.com/material-components/material-web/blob/main/docs/theming/README.md",
+    "why": "Material 3 colour and shape tokens.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Material Web dialog",
+    "url": "https://github.com/material-components/material-web/blob/main/docs/components/dialog.md",
+    "why": "Dialog behaviour and ARIA.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Material color utilities",
+    "url": "https://github.com/material-foundation/material-color-utilities",
+    "why": "Generating Material 3 colour roles.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Navigation principles",
+    "url": "https://developer.android.com/guide/navigation/principles",
+    "why": "Android navigation model.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Predictive back",
+    "url": "https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture",
+    "why": "Back gesture behaviour.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Adaptive navigation",
+    "url": "https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation",
+    "why": "Bar, rail and drawer by window size.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Window size classes",
+    "url": "https://developer.android.com/develop/ui/views/layout/use-window-size-classes",
+    "why": "Compact, medium and expanded widths.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Edge to edge",
+    "url": "https://developer.android.com/develop/ui/views/layout/edge-to-edge",
+    "why": "Drawing behind system bars.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Dark theme",
+    "url": "https://developer.android.com/develop/ui/views/theming/darktheme",
+    "why": "Android dark theme guidance.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Accessibility",
+    "url": "https://developer.android.com/design/ui/mobile/guides/foundations/accessibility",
+    "why": "Android accessibility foundations.",
+    "official": true
+  },
+  {
+    "group": "Design",
+    "title": "Android: Dialog",
+    "url": "https://developer.android.com/develop/ui/compose/components/dialog",
+    "why": "Android dialog guidance.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: Content Security Policy",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html",
+    "why": "CSP rules for the site.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: HTTP headers",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html",
+    "why": "Security headers checklist.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: CSRF prevention",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html",
+    "why": "Origin checks on POST.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: Session management",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+    "why": "Token and session handling.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: Secrets management",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html",
+    "why": "Keeping keys out of code.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: Input validation",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html",
+    "why": "Validating request bodies.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: Path traversal prevention",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html",
+    "why": "Basis of the path allow-list.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: File upload",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html",
+    "why": "Validating file content.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: Password storage",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
+    "why": "Background for the retired gate.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: LLM prompt injection prevention",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html",
+    "why": "Treating upstream text as untrusted.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP cheat sheet: AI agent security",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html",
+    "why": "Agent tool and approval risks.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP Top 10: A01 Broken Access Control",
+    "url": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/",
+    "why": "Why every request re-checks role.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP Top 10: A10 Mishandling of Exceptional Conditions",
+    "url": "https://owasp.org/Top10/2025/A10_2025-Mishandling_of_Exceptional_Conditions/",
+    "why": "Safe error handling.",
+    "official": true
+  },
+  {
+    "group": "Security",
+    "title": "OWASP Top 10 for LLM applications",
+    "url": "https://genai.owasp.org/llm-top-10/",
+    "why": "Risks for the Agent Console.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "EUR-Lex",
+    "url": "https://eur-lex.europa.eu/",
+    "why": "EU law: Dir. 2002/46/EC, Reg. 1169/2011, 1924/2006, 1925/2006, 1333/2008, 2015/2283, 2023/915.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "EU Reg. 2022/63 (titanium dioxide, E171)",
+    "url": "https://eur-lex.europa.eu/eli/reg/2022/63/oj",
+    "why": "E171 ban relevant to gummies and softgels.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "European Commission: food supplements",
+    "url": "https://food.ec.europa.eu/food-safety/labelling-and-nutrition/food-supplements_en",
+    "why": "Commission overview of EU supplement rules.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "EFSA: food supplements",
+    "url": "https://www.efsa.europa.eu/en/topics/topic/food-supplements",
+    "why": "EU safety evaluations for supplement ingredients.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "UK FSA: food supplements",
+    "url": "https://www.food.gov.uk/business-guidance/food-supplements",
+    "why": "UK rules for supplements.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "SAMR (China)",
+    "url": "https://www.samr.gov.cn/",
+    "why": "China market regulator; registration and filing.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "MHLW imported foods (Japan)",
+    "url": "https://www.mhlw.go.jp/english/topics/importedfoods/",
+    "why": "Japan import food rules.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "Consumer Affairs Agency (Japan)",
+    "url": "https://www.caa.go.jp/en/",
+    "why": "Japan labelling and claims.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "MFDS (Korea)",
+    "url": "https://www.mfds.go.kr/eng/index.do",
+    "why": "Korea health functional food regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "TFDA (Taiwan)",
+    "url": "https://www.fda.gov.tw/ENG/",
+    "why": "Taiwan food and drug regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "HSA health supplements (Singapore)",
+    "url": "https://www.hsa.gov.sg/health-supplements",
+    "why": "Singapore health supplement rules.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "NPRA (Malaysia)",
+    "url": "https://www.npra.gov.my/",
+    "why": "Malaysia product registration.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "Thai FDA (English)",
+    "url": "https://en.fda.moph.go.th/",
+    "why": "Thailand regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "Vietnam Food Administration",
+    "url": "https://vfa.gov.vn/",
+    "why": "Vietnam regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "FDA Philippines",
+    "url": "https://www.fda.gov.ph/",
+    "why": "Philippines regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "BPOM (Indonesia)",
+    "url": "https://www.pom.go.id/",
+    "why": "Indonesia regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "BPJPH halal (Indonesia)",
+    "url": "https://bpjph.halal.go.id/",
+    "why": "Indonesia halal certification authority.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "FSSAI (India)",
+    "url": "https://www.fssai.gov.in/",
+    "why": "India food regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "Centre for Food Safety (Hong Kong)",
+    "url": "https://www.cfs.gov.hk/english/",
+    "why": "Hong Kong food regulator.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "US Code (FD&C Act text)",
+    "url": "https://uscode.house.gov/",
+    "why": "Statute text incl. FD&C Act section 801(e).",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "FDA: dietary supplements",
+    "url": "https://www.fda.gov/food/dietary-supplements",
+    "why": "US supplement overview.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "FDA: export certificates online applications",
+    "url": "https://www.fda.gov/food/exporting-food-products-united-states/online-applications-export-certificates",
+    "why": "Certificates of free sale (CECATS).",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "FDA guidance documents search",
+    "url": "https://www.fda.gov/regulatory-information/search-fda-guidance-documents",
+    "why": "Search US FDA guidance.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "Florida FDACS",
+    "url": "https://www.fdacs.gov/",
+    "why": "Florida certificates of free sale.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "Florida Department of State",
+    "url": "https://dos.fl.gov/",
+    "why": "Apostille for export documents.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "HCCH Apostille Convention status table",
+    "url": "https://www.hcch.net/en/instruments/conventions/status-table/?cid=41",
+    "why": "Which countries accept an apostille.",
+    "official": true
+  }
+]

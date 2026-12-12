@@ -1,0 +1,534 @@
+{
+  "goal": "Build the Supabase-protected Supplement Export QA PWA with Agent Console (chat per agent with own prompt+knowledge+model, proposals as diff, Approve -> atomic commit to main), How it works, Resources, /guide/; netlify.toml; local run proven; real-browser tests incl. phone + Approve with mocks; README; plus the auth-design work (new agent, ADR-004..006, docs); push to main",
+  "binding": [
+    "ADR-001",
+    "ADR-002",
+    "ADR-003",
+    "ADR-004 (new)",
+    "ADR-005 (new)",
+    "ADR-006 (new)"
+  ],
+  "waves": [
+    {
+      "wave": 1,
+      "name": "foundations: agent, ADRs+contract, security spec, platform, PWA, test mocks, tokens",
+      "tasks": [
+        {
+          "id": "A1",
+          "owner": "meta-agent",
+          "writes": [
+            ".claude/agents/*.md",
+            ".claude/skills/supabase-auth-flows/**",
+            ".claude/skills/supabase-token-verification/**",
+            ".claude/skills/supabase-rls-roles/**",
+            "docs/expert-roster.md",
+            "docs/agent-brains.md"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "security-expert"
+          ]
+        },
+        {
+          "id": "A2",
+          "owner": "software-architect",
+          "writes": [
+            "docs/decisions.md",
+            "docs/README.md",
+            "docs/13-app-contract.md"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "security-expert"
+          ]
+        },
+        {
+          "id": "A3",
+          "owner": "security-expert",
+          "writes": [
+            "docs/07-agent-console-security.md",
+            "knowledge/security-expert/README.md"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "software-architect"
+          ]
+        },
+        {
+          "id": "A4",
+          "owner": "netlify-engineer",
+          "writes": [
+            "netlify.toml",
+            "package.json",
+            "package-lock.json",
+            ".gitignore",
+            ".env.example",
+            "vite.config.js",
+            "scripts/write-headers.mjs",
+            "scripts/dev-local.mjs",
+            "docs/04-netlify-architecture.md"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "security-expert",
+            "qa-engineer"
+          ]
+        },
+        {
+          "id": "A5",
+          "owner": "pwa-mobile-expert",
+          "writes": [
+            "public/sw.js",
+            "public/manifest.webmanifest",
+            "public/icons/**",
+            "src/pwa/**",
+            "docs/03-pwa-installability.md"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "security-expert",
+            "qa-engineer"
+          ]
+        },
+        {
+          "id": "A6",
+          "owner": "qa-engineer",
+          "writes": [
+            "tests/mocks/**",
+            "tests/setup/**",
+            "playwright.config.mjs",
+            "vitest.config.mjs",
+            "docs/10-testing-and-accessibility.md"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "security-expert"
+          ]
+        },
+        {
+          "id": "A7",
+          "owner": "ui-designer-apple-liquid-glass",
+          "writes": [
+            "src/styles/tokens/ios.css"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "frontend-engineer"
+          ]
+        },
+        {
+          "id": "A8",
+          "owner": "ui-designer-android-material",
+          "writes": [
+            "src/styles/tokens/android.css"
+          ],
+          "depends_on": [],
+          "reviewers": [
+            "frontend-engineer"
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "name": "auth knowledge + auth lib, console chat, front-end shell, resources, build-plan record, review of wave-1 platform",
+      "tasks": [
+        {
+          "id": "B1",
+          "owner": "supabase-auth-engineer",
+          "writes": [
+            "knowledge/supabase-auth-engineer/**",
+            "docs/11-supabase-auth.md"
+          ],
+          "depends_on": [
+            "A1",
+            "A2",
+            "A3"
+          ],
+          "reviewers": [
+            "security-expert",
+            "qa-engineer"
+          ]
+        },
+        {
+          "id": "B2",
+          "owner": "supabase-auth-engineer",
+          "writes": [
+            "netlify/functions/_lib/auth.mts",
+            "netlify/functions/me.mts",
+            "supabase/migrations/**",
+            "tests/auth/**"
+          ],
+          "depends_on": [
+            "A1",
+            "A2",
+            "A3",
+            "A4",
+            "A6"
+          ],
+          "reviewers": [
+            "security-expert",
+            "agent-console-engineer"
+          ]
+        },
+        {
+          "id": "B3",
+          "owner": "agent-console-engineer",
+          "writes": [
+            "scripts/build-agents.mjs",
+            "netlify/functions/_lib/models.mts",
+            "netlify/functions/_lib/anthropic.mts",
+            "netlify/functions/_lib/http.mts",
+            "netlify/functions/_lib/blobs.mts",
+            "netlify/functions/_lib/ratelimit.mts",
+            "netlify/functions/_lib/audit.mts",
+            "netlify/functions/agents-list.mts",
+            "netlify/functions/agent-chat.mts",
+            "tests/chat/**",
+            "docs/06-agent-console.md"
+          ],
+          "depends_on": [
+            "A2",
+            "A3",
+            "A4",
+            "A6"
+          ],
+          "reviewers": [
+            "security-expert",
+            "api-integration-expert"
+          ]
+        },
+        {
+          "id": "B4",
+          "owner": "frontend-engineer",
+          "writes": [
+            "index.html",
+            "auth/**",
+            "how-it-works/**",
+            "resources/**",
+            "src/main.js",
+            "src/supabase.js",
+            "src/style.css",
+            "src/app/**",
+            "src/pages/home/**",
+            "src/pages/auth/**",
+            "src/pages/how-it-works/**",
+            "src/pages/resources/**",
+            "src/styles/base.css"
+          ],
+          "depends_on": [
+            "A2",
+            "A4",
+            "A5",
+            "A7",
+            "A8"
+          ],
+          "reviewers": [
+            "ux-designer-apple-hig",
+            "ux-designer-android-material",
+            "supabase-auth-engineer"
+          ]
+        },
+        {
+          "id": "B5",
+          "owner": "api-integration-expert",
+          "writes": [
+            "src/data/resources.json"
+          ],
+          "depends_on": [
+            "A2"
+          ],
+          "reviewers": [
+            "regulatory-affairs-specialist"
+          ]
+        },
+        {
+          "id": "B6",
+          "owner": "software-architect",
+          "writes": [
+            "docs/12-build-plan.md",
+            "docs/12-build-plan.waves.json",
+            "docs/decisions.md",
+            "docs/13-app-contract.md"
+          ],
+          "depends_on": [
+            "A2",
+            "A3",
+            "A6"
+          ],
+          "reviewers": [
+            "orchestrator"
+          ]
+        },
+        {
+          "id": "R1",
+          "owner": "security-expert",
+          "writes": [],
+          "depends_on": [
+            "A1",
+            "A2",
+            "A4",
+            "A5",
+            "A6"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "R2",
+          "owner": "qa-engineer",
+          "writes": [],
+          "depends_on": [
+            "A4",
+            "A5"
+          ],
+          "reviewers": []
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "name": "proposals+Approve, console UI + guide, README, skills sync, E2E specs, wave-2 reviews",
+      "tasks": [
+        {
+          "id": "C1",
+          "owner": "agent-console-engineer",
+          "writes": [
+            "netlify/functions/_lib/allowlist.mts",
+            "netlify/functions/_lib/github.mts",
+            "netlify/functions/_lib/proposals.mts",
+            "netlify/functions/_lib/diff.mts",
+            "netlify/functions/_lib/tools.mts",
+            "netlify/functions/jobs-create.mts",
+            "netlify/functions/job-step.mts",
+            "netlify/functions/job-get.mts",
+            "netlify/functions/proposal-get.mts",
+            "netlify/functions/proposal-approve.mts",
+            "netlify/functions/proposal-reject.mts",
+            "netlify/functions/audit-list.mts",
+            "tests/console/**",
+            "docs/08-long-running-agent-jobs.md"
+          ],
+          "depends_on": [
+            "B2",
+            "B3",
+            "R1"
+          ],
+          "reviewers": [
+            "security-expert",
+            "api-integration-expert",
+            "supabase-auth-engineer"
+          ]
+        },
+        {
+          "id": "C2",
+          "owner": "frontend-engineer",
+          "writes": [
+            "agents/**",
+            "guide/**",
+            "src/pages/agents/**",
+            "src/pages/guide/**"
+          ],
+          "depends_on": [
+            "B3",
+            "B4"
+          ],
+          "reviewers": [
+            "ux-designer-apple-hig",
+            "ux-designer-android-material",
+            "security-expert"
+          ]
+        },
+        {
+          "id": "C3",
+          "owner": "netlify-engineer",
+          "writes": [
+            "README.md",
+            ".env.example",
+            "package.json",
+            "package-lock.json",
+            "netlify.toml",
+            "docs/04-netlify-architecture.md"
+          ],
+          "depends_on": [
+            "B2",
+            "B3",
+            "R1",
+            "R2"
+          ],
+          "reviewers": [
+            "security-expert",
+            "qa-engineer"
+          ]
+        },
+        {
+          "id": "C4",
+          "owner": "meta-agent",
+          "writes": [
+            ".claude/skills/auth-sessions/**",
+            ".claude/skills/threat-modeling/**",
+            ".claude/skills/security-testing/**",
+            ".claude/skills/netlify-functions/**",
+            ".claude/skills/secrets-management/**",
+            ".claude/skills/rate-limiting-cost-control/**",
+            ".claude/skills/web-security-headers/**",
+            ".claude/skills/serverless-architecture/**",
+            ".claude/skills/frontend-engineering/**",
+            ".claude/skills/release-signoff/**",
+            ".claude/skills/e2e-device-testing/**",
+            ".claude/agents/*.md",
+            "CLAUDE.md"
+          ],
+          "depends_on": [
+            "A1",
+            "A2",
+            "A3",
+            "B1"
+          ],
+          "reviewers": [
+            "security-expert"
+          ]
+        },
+        {
+          "id": "C5",
+          "owner": "qa-engineer",
+          "writes": [
+            "tests/e2e/**"
+          ],
+          "depends_on": [
+            "A2",
+            "A6",
+            "B4"
+          ],
+          "reviewers": [
+            "security-expert"
+          ]
+        },
+        {
+          "id": "R3",
+          "owner": "security-expert",
+          "writes": [],
+          "depends_on": [
+            "B1",
+            "B2",
+            "B3"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "R4",
+          "owner": "api-integration-expert",
+          "writes": [],
+          "depends_on": [
+            "B3"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "R5",
+          "owner": "supabase-auth-engineer",
+          "writes": [],
+          "depends_on": [
+            "B4"
+          ],
+          "reviewers": []
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "name": "integration run + parallel peer reviews (read-only)",
+      "tasks": [
+        {
+          "id": "D1",
+          "owner": "qa-engineer",
+          "writes": [],
+          "depends_on": [
+            "C1",
+            "C2",
+            "C3",
+            "C5"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D2",
+          "owner": "security-expert",
+          "writes": [],
+          "depends_on": [
+            "C1",
+            "C2",
+            "C3",
+            "C4"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D3",
+          "owner": "ux-designer-apple-hig",
+          "writes": [],
+          "depends_on": [
+            "C2"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D4",
+          "owner": "ux-designer-android-material",
+          "writes": [],
+          "depends_on": [
+            "C2"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D5",
+          "owner": "software-architect",
+          "writes": [],
+          "depends_on": [
+            "C1",
+            "C2",
+            "C3"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D6",
+          "owner": "netlify-engineer",
+          "writes": [],
+          "depends_on": [
+            "C1",
+            "C2",
+            "C3"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D7",
+          "owner": "supabase-auth-engineer",
+          "writes": [],
+          "depends_on": [
+            "C1",
+            "C2"
+          ],
+          "reviewers": []
+        },
+        {
+          "id": "D8",
+          "owner": "regulatory-affairs-specialist",
+          "writes": [],
+          "depends_on": [
+            "C2",
+            "B5"
+          ],
+          "reviewers": []
+        }
+      ]
+    }
+  ],
+  "recorded": "2026-12-12 by software-architect (B6) from the orchestrator's plan; writes lists are the real ones, including .env.example (see docs/12-build-plan.md §5)",
+  "later_waves": [
+    "W5 fix: findings from D1-D8 go back to their authors (resumed, not re-dispatched), in parallel where files are disjoint",
+    "W6 re-verify (parallel): qa-engineer re-runs the D1 suite; security-expert re-reviews fixed findings; both must PASS; W5-W6 repeat at most twice, then escalate to the lead",
+    "W7 release: report to the lead, commit with attribution trailers, git push origin HEAD:main (fast-forward)"
+  ]
+}

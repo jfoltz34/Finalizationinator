@@ -1,11 +1,12 @@
 // E2E: desktop Chromium + iPhone 13 and Pixel 7 emulation (all Chromium; WebKit is not used here).
-// Mocks (Supabase 54321, Anthropic 54322, GitHub 54323) and the app (netlify dev on 8888) start as webServers.
+// Mocks (Supabase 54321, Anthropic 54322, GitHub 54323) and the app (npm run start:e2e, on 8888) start as webServers.
 // Run: npx playwright test --trace off   (set PW_CHROMIUM=/path/to/chromium where browsers are not installed)
 import { defineConfig, devices } from "@playwright/test";
 import { TEST_ENV } from "./tests/setup/env.test.mjs";
 
 const launchOptions = { executablePath: process.env.PW_CHROMIUM || undefined };
-const appCommand = process.env.PW_APP_COMMAND || "npx netlify dev --port 8888 --no-open"; // [verify] needs netlify-cli in devDependencies
+// `npm run start:e2e` = build with TEST_ENV (webServer.env) + scripts/dev-local.mjs on 8888 (netlify dev does not run in the sandbox).
+const appCommand = process.env.PW_APP_COMMAND || "npm run start:e2e";
 
 export default defineConfig({
   testDir: "tests/e2e",

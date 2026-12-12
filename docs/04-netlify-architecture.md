@@ -39,19 +39,25 @@ netlify.toml, package.json, vite.config.js                       config (changed
 `dist/` is the publish directory. `netlify/**` and `netlify.toml` are on the Console deny-list.
 
 ## 3. Build and `netlify.toml`
-- `npm run build` = `build:agents` -> `vite build` -> `node scripts/write-headers.mjs`.
+- `npm run build` = `build:agents` -> `vite build` -> `node scripts/write-headers.mjs` -> `npm run scan:dist`.
   - `build:agents` runs `scripts/build-agents.mjs` if the file exists. If it is missing it is skipped locally with a warning and **fails the build on Netlify** (`NETLIFY` is set), so a deploy can never ship without `agents.json`.
   - `write-headers` takes the Supabase origin from `VITE_SUPABASE_URL` (process env first, then Vite's `.env*` files). It fails the build if the value is missing, is not http(s), or is `http` on a host other than localhost. Mocks therefore work locally and production gets the project URL.
 - `netlify.toml` holds: build command, `publish = "dist"`, functions dir and `node_bundler = "esbuild"`, `NODE_VERSION`, `SECRETS_SCAN_OMIT_KEYS` (names only), and the non-CSP headers (`X-Content-Type-Options`, `Referrer-Policy: same-origin`, `Permissions-Policy`), `/sw.js` `Cache-Control: no-cache`, and the manifest MIME type. **No CSP and no secrets in it.** The CSP lives only in `dist/_headers`, so there is one policy, not two (header precedence between rules is **[verify]**).
 - Functions route themselves with `config.path` (no `/api/*` redirect). Files read at runtime (anything not imported) must be listed in `[functions] included_files`; `agents.json` is imported statically, so none are needed today.
 
-CSP written by `write-headers.mjs` (`<origin>` = Supabase origin):
+CSP written by `write-headers.mjs` is the exact value of `docs/07-agent-console-security.md` SEC-HDR-01 (`<origin>` = Supabase origin):
 ```
-default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
-connect-src 'self' <origin>; manifest-src 'self'; worker-src 'self'; object-src 'none';
-frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' <origin>;
+worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self';
+require-trusted-types-for 'script'
 ```
-Consequences for the front end: no inline `<script>`, no `style="..."` attributes or inline `<style>` blocks (use classes and CSS files), no third-party hosts. Remote images such as a Google avatar are blocked by `img-src`; the UI must show initials instead. Loosening any directive needs `security-expert` sign-off. Hashed files in `/assets/*` get `Cache-Control: immutable`.
+The same `/*` rule in `dist/_headers` also carries SEC-HDR-02: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()`, `Cross-Origin-Opener-Policy: same-origin`, `Strict-Transport-Security: max-age=63072000; includeSubDomains` (no `preload`). `netlify.toml` keeps only `/sw.js` (`no-cache`) and the manifest MIME type, so no header is set in two places.
+
+**Build guards.**
+- `write-headers.mjs` fails the build if any of `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `APP_PASSWORD_HASH`, `SESSION_SECRET` is set in the environment or in a Vite `.env*` file (SEC-ENV-05; the message lists names only).
+- `scripts/scan-dist.mjs` (`npm run scan:dist`, chained at the end of `build`) fails on, anywhere in `dist/`: `sb_secret_`, `service_role`, `SERVICE_ROLE`, `SUPABASE_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `JWT_SECRET`, `APP_PASSWORD_HASH`, `SESSION_SECRET`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `sk-ant-`, `github_pat_`, `ghp_`, any JWT-shaped string, the value (12+ chars) of any env var whose name ends in SECRET/TOKEN/PASSWORD/API_KEY/HASH/_KEY, a `dist/_headers` without exactly one CSP, and any `src/` or `netlify/` file that mentions `tests/mocks`. Only the `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` values are exempt. Exception: guard code that rejects secret keys is allowed in exactly three shapes (`startsWith("sb_secret_")` as in supabase-js 2.120.0, `/^sb_secret_/` and `/service_role/`); an actual `sb_secret_<chars>` literal still fails. Output names the file and rule, never the matched value.
+
+Consequences for the front end: no inline `<script>`, no `style="..."` attributes or inline `<style>` blocks (use classes and CSS files), no third-party hosts. Remote images such as a Google avatar are blocked by `img-src`; the UI must show initials instead. `require-trusted-types-for 'script'` makes Chromium throw on `innerHTML`-style sinks (drop it only with `security-expert` sign-off if a dependency trips it). Loosening any directive needs `security-expert` sign-off. Hashed files in `/assets/*` get `Cache-Control: immutable`.
 
 ## 4. Deploys, contexts, rollback
 - The site is linked to GitHub. A push to `main` deploys production (ADR-001); every Approve is a production deploy.
@@ -97,9 +103,12 @@ Stores `cache`, `jobs`, `proposals`, `audit`, `ratelimit`; strong consistency fo
 | `npm start` | local runner on **http://localhost:8888**: serves `dist/` with `_headers` + `netlify.toml` headers; routes `/api/*` to `netlify/functions/*.mts` by `config.path` / `config.method`; Netlify Blobs via the official local `BlobsServer` (temp dir, never production) |
 | `npm run start:built` | `build` then `start` |
 | `npm run dev` | Vite dev server on **5173** with HMR; `/api` is proxied to 8888, so run `npm start` too when you need functions |
+| `npm run start:e2e` | `npm run build` then the runner, reading the env it is given (Playwright `webServer.env` = `TEST_ENV`, so the bundle, CSP and functions all point at the mocks on 127.0.0.1). Use as `PW_APP_COMMAND` |
+| `npm run scan:dist` | bundle and secret scan of `dist/` (also the last step of `build`) |
 | `npm run mocks` | Supabase (54321), Anthropic (54322), GitHub (54323) mocks from `tests/mocks/start-all.mjs` |
 | `npm test` | Vitest (`vitest run`) |
-| `npm run test:e2e` | Playwright against 8888 |
+| `npm run test:mocks` | `node --test tests/mocks/smoke.mjs` |
+| `npm run test:e2e` | `playwright test --trace off` against 8888 (`@playwright/test` 1.63.0 matches the preinstalled Chromium; set `PW_CHROMIUM=/opt/pw-browsers/chromium` if needed) |
 
 Local environment: `ENV_FILE=<dotenv file> npm start` loads a file (already-set variables win; values are never printed). Test mode: put the test block of `.env.example` in an untracked `.env.test`, build with `VITE_SUPABASE_URL=http://localhost:54321 npm run build` (the CSP then allows the mock origin) and run `ENV_FILE=.env.test npm start` with `npm run mocks` in another terminal.
 The runner binds to 127.0.0.1, refuses to start when `CONTEXT=production`, and is never run by Netlify. Relative imports inside functions need explicit extensions (`./_lib/auth.mts`) because Node strips types itself (Node >= 22.18). A fresh `npm run build` is needed after front-end changes; function edits need a runner restart.
@@ -113,3 +122,16 @@ The runner binds to 127.0.0.1, refuses to start when `CONTEXT=production`, and i
 | Payload | ~6 MB sync | **[verify]** |
 | Scheduled functions | Free availability, interval | **[verify]** |
 | Declarative rate-limit rules | Free availability | **[verify]**; Blobs counters are primary |
+
+## 9. Answers for the security review (all **[verify]**: docs.netlify.com was not reachable from the build sandbox, so these come from memory; check each on the URL given before relying on it)
+
+| Question | Answer | Check at |
+|----------|--------|----------|
+| `URL` and `DEPLOY_PRIME_URL` per context | `URL` is the site's primary URL (custom domain if set, else `https://<site>.netlify.app`) in **every** context. `DEPLOY_PRIME_URL` is the URL of the deploy being built: production = same as `URL`; Deploy Preview = `https://deploy-preview-<PR number>--<site>.netlify.app`; branch deploy = `https://<branch>--<site>.netlify.app`. `DEPLOY_URL` is the unique per-deploy URL (`https://<deploy id>--<site>.netlify.app`). These are build-time variables; whether they exist at function runtime is unconfirmed. **Design rule: never derive the allowed Origin or any redirect target from them. Use the fixed site URL (`SITE_URL`) and the Supabase allow-list.** | https://docs.netlify.com/build/configure-builds/environment-variables/ (read-only variables) |
+| Keep `ANTHROPIC_API_KEY` and `GITHUB_TOKEN` out of Deploy Previews on Free | 1) Preferred and plan-independent: **turn Deploy Previews and branch deploys off** (Site configuration -> Build & deploy -> Branches and deploy contexts: production branch only; PRs "no previews"). Then no non-production build or function exists to leak to. 2) If previews are wanted: give each secret a value for the Production context only (Environment variables -> "Different value for each deploy context"). Availability of per-context values and the secret flag on Free is unconfirmed (gap G3). 3) Whatever the UI allows, the code is the control: Approve refuses unless `CONTEXT === "production"` (SEC-CTX-02), and the chat and job functions should return 503 when `CONTEXT !== "production"` and no test override is active, so a stray key in a preview cannot be spent. | https://docs.netlify.com/build/environment-variables/overview/ ; https://docs.netlify.com/deploy/deploy-overview/ (deploy contexts) |
+| Do fork-PR previews get secrets? | Unconfirmed. Netlify documents a fork-PR setting for Deploy Previews and says variables are withheld from untrusted fork builds, but I could not confirm the exact rule for Free. Treat a fork PR as running attacker code at build time. Mitigation: previews off (row above); keep the repo private or restrict who may open PRs; never put production values in an "all contexts" variable. | https://docs.netlify.com/deploy/deploy-previews/ (fork pull requests section) |
+| Does Netlify send HSTS itself? | I recall Netlify adds `Strict-Transport-Security` on `*.netlify.app` and on custom domains with its managed certificate, but the exact value and when it applies are unconfirmed. We set our own HSTS in `_headers` (no `preload`), so the answer does not block us. Confirm with `curl -sI https://<site>/` after the first deploy and check there is a single header, not two. | https://docs.netlify.com/manage/domains/secure-domains-with-https/ |
+| Does `_headers` apply to function responses? | Treat it as **no**: Netlify custom headers are documented for files served from the CDN, and I do not know that they apply to function output (even via `config.path`). So every `/api/*` response sets `Cache-Control: no-store`, `X-Content-Type-Options` and `Content-Type` itself (SEC-HDR-03; `health.mts` does). The CSP is irrelevant to JSON responses. | https://docs.netlify.com/manage/routing/headers/ |
+| Is `SECRETS_SCAN_OMIT_KEYS` needed for the VITE_ publishable values? | Probably yes, as a precaution. The scan matches env var **values** against the build output, and these values are inlined into the bundle on purpose. I could not confirm whether Netlify skips variables that are not flagged secret, or `VITE_`-prefixed ones. The omit list is harmless (4 names, no values, scanning stays on for everything else). After the first Netlify build you can try removing it: if the build passes, delete it; if the scan fails, keep it. Our own `scan:dist` still checks that no other secret reaches `dist/`. | https://docs.netlify.com/security/secure-access-to-sites/secrets-scanning/ |
+
+`/api/health` returns exactly `{ok, commit, context}` (docs/13 section 4.1). `commit` is the first 7 characters of `COMMIT_REF`; `COMMIT_REF` is a build-time variable and may be absent at function runtime **[verify]**, in which case `commit` is `null` (a build step could write it into a generated file if needed).

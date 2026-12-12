@@ -19,6 +19,8 @@ Reference notes from official security documentation, plus worked examples that 
 | [02-path-allowlist](examples/02-path-allowlist/) | Proposal path validation, limits, content hash, red flags | 52/52 pass |
 | [03-csrf-ratelimit](examples/03-csrf-ratelimit/) | Origin/content-type gate + fixed-window limiter | 16/16 pass |
 
+`examples/01-session-auth` (and `docs/01`) is superseded by Supabase Auth ([docs/07 §1](../../docs/07-agent-console-security.md)) and kept for reference only.
+
 ## Sources read (2026-12-12)
 - OWASP Cheat Sheet Series via `raw.githubusercontent.com/OWASP/CheatSheetSeries/master/cheatsheets/`: Session Management, Password Storage, Cross-Site Request Forgery Prevention, Secrets Management, Content Security Policy, HTTP Headers, Input Validation, Path Traversal Prevention, File Upload, LLM Prompt Injection Prevention, AI Agent Security.
 - OWASP Top 10 2025 via `raw.githubusercontent.com/OWASP/Top10/master/2025/docs/en/` (A01, A02, A03, A10).
