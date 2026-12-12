@@ -8,6 +8,7 @@ Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward
 
 **Version 2 (2026-12-12).** Changes from version 1, all to match docs/07 and the lead's decisions:
 - Error codes: `unauthorized` (was `unauthenticated`); new `step_up_required`, `410 expired`, `428 confirm_required`, `approve_disabled_in_context` (was `forbidden_context`), `not_pending`, `invalid`, `config_error`.
+- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); any non-200 profiles read → `503 auth_unavailable` (§5).
 - `contentHash` is `"sha256:<hex>"` over `{path, mode, content}` (SEC-PATH-04).
 - `/api/me` and `/api/health` bodies are narrower.
 - Blobs keys use the `${ctx}:` prefix (SEC-CTX-01); audit event names come from SEC-AUD-02.
@@ -135,7 +136,8 @@ Every non-2xx JSON response is:
 
 ### 2.5 Expected origin (SEC-WEB-02)
 - Production: the origin of `URL`. Other contexts: the origin of `DEPLOY_PRIME_URL`, falling back to `URL` **[verify Netlify var semantics]**. Never the `Host` header.
-- Local runs set `URL=http://localhost:8888`.
+- `http://localhost:8888` is accepted **only when `CONTEXT === "dev"`** (R1). It is never accepted in `production`, `deploy-preview` or `branch-deploy`, even if `URL` or `DEPLOY_PRIME_URL` says so.
+- Local runs set `CONTEXT=dev` and `URL=http://localhost:8888` (the browser origin; the mocks behind it listen on `127.0.0.1`, §8).
 - Compare the full origin string (scheme, host, port).
 
 ### 2.6 Rate limits (SEC-RL; Blobs fixed windows)
@@ -385,7 +387,11 @@ Request (cap 1 KB): `{ "expectStep": 3 }`, or, to cancel without a Claude call, 
 ```
 - `diff` is generated **server-side** from the base file at `baseCommit` and the stored content, never by the model (SEC-AI-04). The UI renders it with `textContent` and `+`/`−` markers. `diff.unified` is capped at 200 KB (`truncated: true` beyond that).
 - `executable` (per file and overall) = `isExecutablePath` from `_lib/allowlist.mts` (SEC-PATH-07). The UI shows "Executable change: runs in every visitor's browser".
-- `redFlags`: the string codes returned by `redFlags(files)` in `_lib/allowlist.mts` (SEC-PATH-06). Non-empty means a second confirmation and a "security review" badge.
+- `redFlags`: the string codes returned by `redFlags(files)` in `_lib/allowlist.mts` (SEC-PATH-06), each code at most once. The complete code list:
+  - every allowed path: `external_script`, `eval`, `foreign_fetch`, `service_worker` (`serviceWorker.register`, `importScripts`), `secret_like`, `base64_blob`, `csp_meta` (`<meta http-equiv>` CSP or refresh), `iframe`;
+  - executable paths only (SEC-PATH-07): `token_access` (`localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `auth-token`, `Authorization`, `getSession`, `createClient(`, `supabase.co`), `approve_call` (`/api/proposals`, `approve`), `html_sink` (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `postMessage`), `dynamic_import` (`import(`).
+  
+  Non-empty means a second confirmation (428 `confirm_required`) and a "security review" badge. An unknown code from `allowlist.mts` is a test failure.
 - `allowed` is `checkPath` recomputed on every GET.
 - `stepUpRequired` is always `true` (D8: step-up on every Approve).
 - `status` ∈ `pending | approving | committed | rejected | stale | failed`.
@@ -409,15 +415,16 @@ Server order (stop at the first failure; IDs from docs/07 §9):
 | 2 | SEC-APPR-02 | `requireUser(req, { forceGetUser: true })`: configured mode plus getUser, `id === sub` | 401 `unauthorized` |
 | 3 | SEC-APPR-03 | `requireRole(user, ["super_admin"], { aal: "aal2", strictAal: true })`: fresh role read; `REQUIRE_AAL2=false` does **not** apply | 403 `forbidden_role` / `mfa_required` |
 | 4 | SEC-APPR-04 | `requireStepUp(user)`: newest `amr` entry with `method: "totp"` has `timestamp` ≥ now − 600 s | 403 `step_up_required` |
-| 5 | SEC-APPR-05 | context gate: `CONTEXT === "production"`, or (`CONTEXT !== "production"` and `ALLOW_TEST_APPROVE === "1"` and `GITHUB_API_URL` passes SEC-ENV-03); then rate limit `approve`; then body schema | 403 `approve_disabled_in_context` / 429 / 400 |
+| 5 | SEC-APPR-05 | context gate: `CONTEXT === "production"`, or (`CONTEXT !== "production"` and `ALLOW_TEST_APPROVE === "1"` and `GITHUB_API_URL` is **set and loopback**: protocol `http:`/`https:`, hostname `127.0.0.1`, `localhost` or `::1` (SEC-ENV-03, R1); unset or any other host → denied); then rate limit `approve`; then body schema | 403 `approve_disabled_in_context` / 429 / 400 |
 | 6 | SEC-APPR-06 | load the proposal (strong). It must be `pending`, or `approving` with `approvingUntil` in the past (a crashed approve). `createdAt` ≤ 24 h. Then **consume**: set `status: "approving"`, `approvingUntil: now + 120 s` with `onlyIfMatch: <etag>` | 404 / 409 `not_pending` / 410 `expired` |
 | 7 | SEC-APPR-07 | recompute `contentHash` from storage, compare with the body; re-run `checkProposal` and `redFlags` on the stored files; red flags need `confirmRedFlags === true` | 409 `hash_mismatch` / 422 `invalid` / 428 `confirm_required` |
-| 8 | SEC-APPR-08 | write the `approve_attempt` audit event (fail closed); take `lock:commit` (`onlyIfNew`, 60 s TTL) | 503 `audit_unavailable` / 409 `commit_busy` |
+| 8 | SEC-APPR-08 | write the `approve_attempt` audit event **before any GitHub call**; if the write fails, stop (fail closed, SEC-AUD-03). Take `lock:commit` (`onlyIfNew`, 60 s TTL). Then **re-read the proposal (strong)** under the lock: it must still be `approving` with the `approvingUntil` this request wrote (our lease), otherwise stop (R1) | 503 `audit_unavailable` / 409 `commit_busy` / 409 `not_pending` |
 | 9 | SEC-APPR-09 | GitHub ([09 Option B](09-github-commits.md)): read `main` HEAD. If HEAD ≠ `baseCommit` and any touched file's blob ≠ its `beforeSha` (or a `create` path now exists) → `stale`. Otherwise build one tree on HEAD (mode `100644`), one commit with the server trailers, and `PATCH` the ref with `force: false`. A `422` → redo step 9 once from the new HEAD, then `stale` | 409 `stale` / 502 `github_auth_failed` / 502 `upstream_error` |
 | 10 | SEC-APPR-10 | set `committed`, `commitSha`, `approvedBy`; audit `approve_committed`; release the lock in `finally` | — |
 
 Status after a failure past step 6:
 - **Back to `pending`** for `hash_mismatch`, `invalid`, `confirm_required`, `audit_unavailable`, `commit_busy`, and for GitHub errors raised **before** the ref `PATCH`.
+- **Unchanged** for `not_pending` at step 8: the lease belongs to another request, so this one releases the commit lock and touches nothing else.
 - **`stale`** for `stale`.
 - **`failed`** when the ref `PATCH` itself failed with something other than 422.
 
@@ -515,7 +522,7 @@ export function toResponse(err: unknown, requestId: string): Response;
 `requireRole` (SEC-AUTH-06, -08):
 - Call `GET SUPABASE_URL + "/rest/v1/profiles?id=eq.<userId>&select=id,role"` with `apikey: SUPABASE_PUBLISHABLE_KEY`, `Authorization: Bearer <user.token>` and `Accept: application/json`, timeout 3 s.
 - Accept only a `200` with **exactly one** row where `row.id === userId` and `role` ∈ {`user`, `super_admin`}. Anything else → `403 forbidden_role`.
-- PostgREST `401` → `401 unauthorized`. Network error, 5xx or timeout → `503 auth_unavailable`.
+- A `200` with zero rows, more than one row, or a bad row → `403 forbidden_role` (above). **Any non-`200` status** (including `401`), a network error or a timeout → `503 auth_unavailable` (fail closed; R1, ADR-005 amendment). The token was already verified, so a PostgREST refusal is an outage, not a sign-in problem.
 - The role is never cached.
 - Check order: role first (`forbidden_role`), then AAL (`mfa_required`).
 
@@ -593,7 +600,7 @@ Every key starts with the deploy context, `${ctx}:` with `ctx = CONTEXT || "dev"
 }
 ```
 - `type` comes from SEC-AUD-02:
-  - auth and config: `auth_denied` (`data.code`), `aal2_break_glass`, `config_error`, `config_override_ignored`, `forbidden_env_present`, `rate_limited`;
+  - auth and config: `auth_denied` (`data.code`), `aal2_break_glass`, `config_error`, `config_override_ignored`, `forbidden_env_present`, `rate_limited` (these three config types are R1's `config.error`, `config.override_ignored` and `config.forbidden_env`, spelled snake_case per SEC-AUD-02);
   - chat and jobs: `chat_start` (agent, model), `job_start`, `job_step` (tokens);
   - proposals: `proposal_created` (`createdBy`, paths, `contentHash`, red flags, executable), `approve_attempt`, `approve_denied` (`data.code`), `approve_committed`, `proposal_rejected`.
 - `userId`/`role`/`aal` are `null` when there was no valid token.

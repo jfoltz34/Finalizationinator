@@ -96,6 +96,8 @@ Decisions made by the project lead. Agents build against these; changing one nee
 - **Step-up at Approve:** besides `aal2`, Approve requires the token's `amr` to hold a `totp` entry no older than 10 minutes (SEC-APPR-04). In practice the admin enters a fresh authenticator code in the Approve dialog. It applies to **every** Approve, not only executable or red-flag ones, so there is one rule and one UI path. Failure → `403 step_up_required`. Whether verifying again inside an `aal2` session refreshes that timestamp is **[verify]** (supabase-auth-engineer); if it doesn't, the lead is told before release.
 - **A missing profile row is a 403 everywhere,** including `/api/me` (SEC-AUTH-06: exactly one row or deny). This replaces "`/api/me` reports role `user`" above.
 - **Audit event names** follow SEC-AUD-02: the break-glass event is `aal2_break_glass` (not `console.break_glass`).
+- **A profiles read that is not a `200` fails closed** with `503 auth_unavailable` (R1). A `200` with zero rows or more than one row is `403 forbidden_role`.
+- **Numbering:** security-expert's SEC-D1..D4 in [07 §11](07-agent-console-security.md) are this log's D8..D11 (SEC-D1 = D8 step-up, SEC-D2 = D9 content-only Approve declined, SEC-D3 = D10 sign-up on, SEC-D4 = D11 leaked-password protection off).
 - Endpoint shapes for all of this are in [13](13-app-contract.md) version 2.
 
 ## ADR-006: Supabase publishable key only; no secret key, service_role key or JWT secret anywhere (2026-12-12)

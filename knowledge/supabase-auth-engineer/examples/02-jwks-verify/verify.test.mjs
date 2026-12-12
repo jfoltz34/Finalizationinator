@@ -195,15 +195,19 @@ test('step-up: totp older than 10 min fails', () => {
   assert.equal(hasRecentTotp([{ method: 'totp', timestamp: NOW - 601 }], { nowSec: NOW }), false);
 });
 
-test('step-up: latest entry is password (signed in again after TOTP) fails', () => {
+test('step-up: a newer non-totp entry does not hide a fresh totp (docs/13 rule: newest totp entry)', () => {
   const amr = [
     { method: 'password', timestamp: NOW - 10 },
     { method: 'totp', timestamp: NOW - 60 },
   ];
-  assert.equal(hasRecentTotp(amr, { nowSec: NOW }), false);
+  assert.equal(hasRecentTotp(amr, { nowSec: NOW }), true);
 });
 
-test('step-up: order in the array does not matter, the newest timestamp wins', () => {
+test('step-up: password-only session (aal1 shape) fails', () => {
+  assert.equal(hasRecentTotp([{ method: 'password', timestamp: NOW - 5 }], { nowSec: NOW }), false);
+});
+
+test('step-up: order in the array does not matter', () => {
   const amr = [
     { method: 'password', timestamp: NOW - 3000 },
     { method: 'totp', timestamp: NOW - 30 },

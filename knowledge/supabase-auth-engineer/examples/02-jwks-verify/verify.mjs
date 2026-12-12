@@ -89,18 +89,18 @@ export async function verifyWithGetUser(authorization, { supabaseUrl, publishabl
 }
 
 /**
- * Step-up check for Approve (docs/07 SEC-APPR-04): the most recent amr entry is a TOTP
- * verification no older than maxAgeSec. The Auth server orders amr most-recent first and
- * refreshes the totp timestamp on every successful verify, so re-entering a code passes.
- * String-format amr (RFC 8176, only via a custom access token hook) has no timestamps → fail closed.
+ * Step-up check for Approve (docs/13 §4.9 step 4, docs/07 SEC-APPR-04): the newest amr entry with
+ * method "totp" has a timestamp no older than maxAgeSec. The Auth server keeps one amr row per method
+ * per session and refreshes the totp row's timestamp on every successful mfa.verify, so re-entering
+ * a code in the Approve dialog passes. String-format amr (RFC 8176, only via a custom access token
+ * hook) has no timestamps, so it fails closed.
  */
 export function hasRecentTotp(amr, { nowSec, maxAgeSec = 600 }) {
-  if (!Array.isArray(amr) || amr.length === 0) return false;
-  const latest = amr.reduce(
-    (best, e) => (e && typeof e === 'object' && Number.isFinite(e.timestamp) && (!best || e.timestamp > best.timestamp) ? e : best),
-    null,
-  );
-  if (!latest || latest.method !== 'totp') return false;
-  const age = nowSec - latest.timestamp;
+  if (!Array.isArray(amr)) return false;
+  const totp = amr
+    .filter((e) => e && typeof e === 'object' && e.method === 'totp' && Number.isFinite(e.timestamp))
+    .sort((a, b) => b.timestamp - a.timestamp)[0];
+  if (!totp) return false;
+  const age = nowSec - totp.timestamp;
   return age >= -5 && age <= maxAgeSec;
 }
