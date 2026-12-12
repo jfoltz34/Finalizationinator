@@ -84,33 +84,115 @@ export async function updateProposal(id: string, guard: (p: Proposal) => boolean
   return null;
 }
 
-// ---- lock:commit (SEC-APPR-08): one Approve talks to GitHub at a time per context ----
-const LOCK_KEY = () => ctxKey("lock:commit");
+// ---- locks: lock:commit (SEC-APPR-08) and the per-job step lock (docs/13 §4.6) ----
+// Value { until, owner }. Taken with onlyIfNew; an expired lock (a crashed holder) is taken over with onlyIfMatch.
 
-/** Takes the commit lock; an expired lock (crashed Approve) is taken over with CAS. Returns a release token or null. */
-export async function acquireCommitLock(now = Date.now()): Promise<string | null> {
-  const store = stateStore("proposals");
+async function acquireLock(store: ReturnType<typeof stateStore>, k: string, ttlMs: number, now: number): Promise<string | null> {
   const owner = crypto.randomUUID();
-  const value = { until: new Date(now + COMMIT_LOCK_MS).toISOString(), owner };
-  const first = await store.setJSON(LOCK_KEY(), value, { onlyIfNew: true });
+  const value = { until: new Date(now + ttlMs).toISOString(), owner };
+  const first = await store.setJSON(k, value, { onlyIfNew: true });
   if (first.modified) return owner;
-  const cur = await store.getWithMetadata(LOCK_KEY(), { type: "json" });
+  const cur = await store.getWithMetadata(k, { type: "json" });
   if (!cur || !cur.data) {
-    const again = await store.setJSON(LOCK_KEY(), value, { onlyIfNew: true });
+    const again = await store.setJSON(k, value, { onlyIfNew: true });
     return again.modified ? owner : null;
   }
   if (Date.parse((cur.data as { until?: string }).until ?? "") > now) return null;
-  const take = await store.setJSON(LOCK_KEY(), value, { onlyIfMatch: cur.etag! });
+  const take = await store.setJSON(k, value, { onlyIfMatch: cur.etag! });
   return take.modified ? owner : null;
 }
 
-/** Releases only our own lock (best effort: Blobs has no conditional delete, so we re-check the owner first). */
-export async function releaseCommitLock(owner: string): Promise<void> {
+/** Releases only our own lock (Blobs has no conditional delete [verify], so re-check the owner first; the TTL covers the gap). */
+async function releaseLock(store: ReturnType<typeof stateStore>, k: string, owner: string): Promise<void> {
   try {
-    const store = stateStore("proposals");
-    const cur = await store.get(LOCK_KEY(), { type: "json" }) as { owner?: string } | null;
-    if (cur?.owner === owner) await store.delete(LOCK_KEY());
-  } catch { /* the 60 s TTL frees it */ }
+    const cur = await store.get(k, { type: "json" }) as { owner?: string } | null;
+    if (cur?.owner === owner) await store.delete(k);
+  } catch { /* the TTL frees it */ }
+}
+
+const COMMIT_LOCK_KEY = () => ctxKey("lock:commit");
+export const acquireCommitLock = (now = Date.now()) => acquireLock(stateStore("proposals"), COMMIT_LOCK_KEY(), COMMIT_LOCK_MS, now);
+export const releaseCommitLock = (owner: string) => releaseLock(stateStore("proposals"), COMMIT_LOCK_KEY(), owner);
+
+// ---- jobs (docs/13 §6.1). Kept here with the proposal store so both state records share one module. ----
+export const JOB_LOCK_MS = 60_000;
+export const MAX_STEPS = 20;
+export const TOKEN_BUDGET = 160_000;
+export const MAX_EVENTS = 200;
+
+export type JobStatus = "queued" | "running" | "waiting_approval" | "done" | "failed" | "cancelled";
+export interface JobEvent { seq: number; type: "text" | "tool_use" | "proposal" | "error" | "budget"; at: string; text?: string; tool?: string; ok?: boolean; proposalId?: string }
+export interface Job {
+  id: string; agent: string; model: string; task: string; status: JobStatus;
+  step: number; maxSteps: number; tokenBudget: number; tokensUsed: number;
+  createdAt: string; updatedAt: string; createdBy: Who;
+  messages: unknown[]; events: JobEvent[]; nextSeq: number;
+  proposalId: string | null; error: string | null;
+}
+export const TERMINAL: ReadonlySet<JobStatus> = new Set(["waiting_approval", "done", "failed", "cancelled"]);
+
+const jobKey = (id: string) => { if (!JOB_ID_RE.test(id)) throw new Error("invalid job id"); return ctxKey(`job/${id}`); };
+
+export async function saveNewJob(j: Job): Promise<void> {
+  const res = await stateStore("jobs").setJSON(jobKey(j.id), j, { onlyIfNew: true });
+  if (!res.modified) throw new Error("job id collision");
+}
+export async function loadJob(id: string): Promise<{ j: Job; etag: string } | null> {
+  if (!JOB_ID_RE.test(id)) return null;
+  const r = await stateStore("jobs").getWithMetadata(jobKey(id), { type: "json" });
+  if (!r || !r.data || !r.etag) return null;
+  return { j: r.data as Job, etag: r.etag };
+}
+export async function casJob(j: Job, etag: string): Promise<boolean> {
+  const res = await stateStore("jobs").setJSON(jobKey(j.id), j, { onlyIfMatch: etag });
+  return !!res.modified;
+}
+export const acquireJobLock = (id: string, now = Date.now()) => acquireLock(stateStore("jobs"), ctxKey(`lock/${id}`), JOB_LOCK_MS, now);
+export const releaseJobLock = (id: string, owner: string) => releaseLock(stateStore("jobs"), ctxKey(`lock/${id}`), owner);
+
+/** Epoch ms encoded in a job_/prp_ ULID (first 10 Crockford chars). */
+export function ulidTime(id: string): number {
+  const t = id.slice(4, 14);
+  let n = 0;
+  for (const ch of t) { const v = CROCKFORD.indexOf(ch); if (v < 0) return NaN; n = n * 32 + v; }
+  return n;
+}
+
+/** Jobs that are queued or running and were touched in the last `windowMs` (abandoned jobs stop counting). */
+export async function countActiveJobs(now = Date.now(), windowMs = 3_600_000): Promise<number> {
+  const store = stateStore("jobs");
+  const prefix = ctxKey("job/");
+  const { blobs } = await store.list({ prefix });
+  let n = 0;
+  for (const b of blobs) {
+    const id = b.key.slice(prefix.length);
+    if (!JOB_ID_RE.test(id) || now - ulidTime(id) > 24 * 3_600_000) continue; // only jobs created in the last day
+    const j = await store.get(b.key, { type: "json" }) as Job | null;
+    if (j && (j.status === "queued" || j.status === "running") && now - Date.parse(j.updatedAt) < windowMs) n++;
+  }
+  return n;
+}
+
+export const IDEM_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const IDEM_TTL_MS = 24 * 3_600_000;
+const idemKey = (userId: string, k: string) => ctxKey(`idem/${userId}/${k}`);
+
+/** Claims an Idempotency-Key for a new job; returns the existing jobId when this user already used it in the last 24 h. */
+export async function claimIdempotency(userId: string, k: string, jobId: string, now = Date.now()): Promise<{ claimed: true } | { claimed: false; jobId: string }> {
+  const store = stateStore("jobs");
+  const key = idemKey(userId, k);
+  const value = { jobId, at: new Date(now).toISOString() };
+  for (let i = 0; i < 3; i++) {
+    const first = await store.setJSON(key, value, { onlyIfNew: true });
+    if (first.modified) return { claimed: true };
+    const cur = await store.getWithMetadata(key, { type: "json" });
+    if (!cur?.data) continue;
+    const prev = cur.data as { jobId?: string; at?: string };
+    if (typeof prev.jobId === "string" && now - Date.parse(prev.at ?? "") < IDEM_TTL_MS) return { claimed: false, jobId: prev.jobId };
+    const take = await store.setJSON(key, value, { onlyIfMatch: cur.etag! }); // older than 24 h: reuse the key
+    if (take.modified) return { claimed: true };
+  }
+  throw new Error("idempotency race");
 }
 
 /** SEC-APPR-06: a proposal older than 24 h cannot be approved (410 expired). */

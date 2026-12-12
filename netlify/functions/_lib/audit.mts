@@ -57,6 +57,11 @@ const ARRAY_KEYS = new Set(["paths", "redFlags"]);
 const MAX_STR = 200;
 const MAX_ARRAY = 20;
 
+export function auditKeySuffix(requestId: string, now = Date.now()): string {
+  const inv = String(9999999999999 - now).padStart(13, "0");
+  return `${inv}-${requestId}`;
+}
+
 function scalar(v: unknown): { ok: true; v: string | number | boolean | null } | { ok: false } {
   if (v === null || typeof v === "boolean") return { ok: true, v };
   if (typeof v === "number") return Number.isFinite(v) ? { ok: true, v } : { ok: false };

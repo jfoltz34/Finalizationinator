@@ -57,6 +57,7 @@ test("a user-role account sees the guard text and /api/agents is never requested
   const seen = [];
   page.on("request", (r) => { if (r.url().includes("/api/agents")) seen.push(r.url()); });
   await signInUi(page, "user@test.local", PASSWORD);
+  await expect(page).toHaveURL(/\/$/); // signed in before moving on
   await page.goto("/agents/");
   await expect(page.getByText("This page is for super_admin")).toBeVisible();
   expect(seen).toEqual([]);
@@ -64,8 +65,10 @@ test("a user-role account sees the guard text and /api/agents is never requested
 
 test("admin at aal1 is sent to MFA", async ({ page }) => {
   await signInUi(page, "admin@test.local", PASSWORD);
+  await expect(page).toHaveURL(/mode=mfa/);
   await page.goto("/agents/");
   await expect(page).toHaveURL(/mode=mfa/);
+  await expect(page.getByRole("heading", { name: "Two-step verification" })).toBeVisible();
 });
 
 test("agents list, deep link, and model text is shown as literal text (XSS)", async ({ page }) => {
@@ -180,4 +183,25 @@ test("K03: a code or tokens on any page are removed from the address bar and nev
   // home still forwards a stray code to /auth/ and the callback consumes it exactly once
   await page.goto("/resources/#access_token=tok");
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+});
+
+test("screenshots and axe (serious/critical) for the console and guide pages", async ({ page }, testInfo) => {
+  const { default: AxeBuilder } = await import("@axe-core/playwright");
+  const shot = (n) => page.screenshot({ path: `tests/artifacts/frontend-${testInfo.project.name}-${n}.png`, fullPage: true });
+  const axe = async (n) => {
+    const r = await new AxeBuilder({ page }).analyze();
+    expect(r.violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => `${n}: ${v.id} ${v.nodes.map((x) => x.target).join("|")}`)).toEqual([]);
+  };
+  await adminAal2(page);
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: proposal({ redFlags: ["eval"], executable: true }) } }));
+  await page.goto("/agents/"); await expect(page.getByRole("heading", { name: AGENT })).toBeVisible(); await shot("agents"); await axe("agents");
+  await page.goto(`/agents/?agent=${AGENT}`); await expect(page.getByRole("log")).toBeVisible(); await shot("chat"); await axe("chat");
+  await page.goto(`/agents/?proposal=${PRP}`); await expect(page.getByRole("heading", { name: "docs: mock change" })).toBeVisible(); await shot("proposal"); await axe("proposal");
+  await page.getByRole("button", { name: "Approve", exact: true }).click(); await expect(page.getByRole("dialog")).toBeVisible(); await shot("approve-dialog"); await axe("approve-dialog");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeFocused(); // focus returns to the trigger
+  await page.goto("/guide/"); await expect(page.getByRole("heading", { name: "Step-by-step guide" })).toBeVisible(); await shot("guide"); await axe("guide");
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over).toBeLessThanOrEqual(0);
 });

@@ -12,7 +12,7 @@
 import type { Config, Context } from "@netlify/functions";
 import bundle from "./_generated/agents.json" with { type: "json" };
 import { HttpError } from "./_lib/auth.mts";
-import { AGENT_NAME_RE, consoleGate, errorResponse, readJson, requestIdOf, sseEvent, SSE_HEADERS } from "./_lib/http.mts";
+import { AGENT_NAME_RE, consoleGate, deadlineSignal, errorResponse, readJson, requestIdOf, sseEvent, SSE_HEADERS } from "./_lib/http.mts";
 import { modelIdFor } from "./_lib/models.mts";
 import { addUsage, anthropicConfig, streamMessage, systemBlocks, UpstreamError, type ContentBlock, type MessageParam } from "./_lib/anthropic.mts";
 import { runTool, TOOL_DEFS, TOOL_NAMES } from "./_lib/tools.mts";
@@ -23,10 +23,11 @@ export const BODY_CAP_BYTES = 256 * 1024;
 export const MAX_MESSAGES = 40;
 export const MAX_CONTENT_CHARS = 20_000;
 export const MAX_TOOL_ITERATIONS = 4;          // SEC-AI-06, L-9
-export const MAX_TOKENS_PER_CALL = 4096;       // bounded output per Claude call (SEC-RL-03)
-// Wall clock for the whole request, under @netlify/functions SYNCHRONOUS_FUNCTION_TIMEOUT = 30 s
-// [verify the Free-plan limit for streaming functions on docs.netlify.com]. Longer work → jobs (docs/08).
-export const CHAT_DEADLINE_MS = 25_000;
+// Bounded output per Claude call (SEC-RL-03). Adaptive thinking counts against max_tokens, so leave headroom (R4 finding 7).
+export const MAX_TOKENS_PER_CALL = 8192;
+// Wall clock (R4 finding 1, Rowan decision): t0 is taken at handler entry and the whole stream stops at
+// FUNCTION_TIME_LIMIT_MS (default 26000 [verify the Free-plan limit]) − 1500 ms − time already spent on the gate.
+// Longer work → jobs (docs/08). A stream cut by the platform without done/error = upstream_timeout in the UI.
 const PING_MS = 10_000;
 
 type BundleAgent = (typeof bundle.agents)[number];
@@ -74,6 +75,7 @@ function mapStop(r: string | null): "end_turn" | "max_tokens" | "refusal" {
 }
 
 export default async (req: Request, context: Context): Promise<Response> => {
+  const t0 = Date.now();
   const requestId = requestIdOf(context);
   let caller, agent: BundleAgent | undefined, messages: MessageParam[], cfg;
   try {
@@ -92,7 +94,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
 
   const enc = new TextEncoder();
   const cancelled = new AbortController();
-  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(CHAT_DEADLINE_MS), cancelled.signal]);
+  const signal = AbortSignal.any([req.signal, deadlineSignal(t0), cancelled.signal]);
   const agentDef = agent;
   const actor = caller.actor;
 

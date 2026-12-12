@@ -7,7 +7,7 @@
 //       images or binaries), capped at 200 KB of knowledge per agent (truncated with a notice).
 // The prompt stays server-side: agents-list.mts never returns it. Fails the build on an unknown model alias,
 // a bad name, a missing skill or a duplicate agent. Logs per-agent sizes (bytes, ~tokens). No secrets are read.
-import { readdirSync, readFileSync, statSync, existsSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, lstatSync, existsSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { join, relative, resolve, extname, basename, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { MODEL_IDS, isModelAlias } from "../netlify/functions/_lib/models.mts";
@@ -37,7 +37,8 @@ const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 function* walk(dir) {
   for (const e of readdirSync(dir).sort()) {
     const p = join(dir, e);
-    const st = statSync(p);
+    const st = lstatSync(p); // R3 finding 7: never follow a symlink out of the knowledge folder
+    if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) { if (!SKIP_DIRS.has(e)) yield* walk(p); }
     else if (st.isFile()) yield p;
   }
@@ -51,7 +52,7 @@ export function knowledgeCandidates(dir) {
     const name = basename(p);
     const ext = extname(p).toLowerCase();
     if (SKIP_FILES.has(name)) continue;
-    const size = statSync(p).size;
+    const size = lstatSync(p).size;
     if (ext === ".md") out.push({ p, size });
     else if (ext === ".json" && size <= JSON_MAX_BYTES) out.push({ p, size });
     // everything else (.mjs/.js code, .sse fixtures, images, binaries) is excluded

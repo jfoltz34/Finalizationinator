@@ -199,15 +199,18 @@ describe("POST /api/agents/:name/chat: stream", () => {
   });
 
   it("runs a tool server-side, reports it, and sends the result back (READ_REPO)", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "test-github-token"); // never a token from the shell, even to a loopback mock
     const events = await readSse(await chat("qa-engineer", { messages: [{ role: "user", content: "READ_REPO please" }] }));
     const tool = events.find((e) => e.event === "tool_use");
-    expect(tool.data).toEqual({ name: "read_repo_file", summary: "docs/README.md", ok: false });
+    expect(tool.data).toEqual({ name: "read_repo_file", summary: "docs/README.md", ok: true }); // read from the GitHub mock (C1)
     expect(events.at(-1)).toMatchObject({ event: "done", data: { stopReason: "end_turn" } });
     const reqs = await mock.requests();
     expect(reqs).toHaveLength(2);
     const last = reqs[1].body.messages.at(-1);
     expect(last.role).toBe("user");
-    expect(last.content[0]).toMatchObject({ type: "tool_result", is_error: true });
+    expect(last.content[0]).toMatchObject({ type: "tool_result" });
+    expect(last.content[0].is_error).toBeUndefined();
+    expect(last.content[0].content).toMatch(/^<data source="repo:docs\/README\.md">\n/);
     expect(reqs[1].body.messages.at(-2).role).toBe("assistant"); // assistant content passed back unchanged
   });
 

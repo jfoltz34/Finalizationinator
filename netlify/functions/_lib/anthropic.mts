@@ -67,6 +67,8 @@ export class UpstreamError extends Error {
 // ---------------------------------------------------------------------------------------------
 // SSE parser (example 02, typed)
 // ---------------------------------------------------------------------------------------------
+export const SSE_LINE_CAP = 1024 * 1024;
+
 export async function* parseSSE(chunks: AsyncIterable<Uint8Array | string>): AsyncGenerator<{ event: string; data: string }> {
   const decoder = new TextDecoder("utf-8");
   let buf = "";
@@ -74,6 +76,7 @@ export async function* parseSSE(chunks: AsyncIterable<Uint8Array | string>): Asy
   let dataLines: string[] = [];
   for await (const chunk of chunks) {
     buf += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+    if (buf.length > SSE_LINE_CAP) throw new UpstreamError("upstream_error"); // R4 finding 5: one line/event never exceeds 1 MB
     let nl: number;
     while ((nl = buf.search(/\r\n|\n|\r/)) !== -1) {
       if (buf[nl] === "\r" && nl === buf.length - 1) break; // maybe half of \r\n
@@ -144,6 +147,8 @@ export async function foldClaudeStream(
         msg.content = msg.content.filter(Boolean);
         return msg;
       case "error":
+        // R4 finding 6: log the error type only (e.g. overloaded_error), never the message.
+        console.error(JSON.stringify({ level: "warn", evt: "anthropic.stream_error", type: typeof ev?.error?.type === "string" ? ev.error.type.slice(0, 64) : "unknown" }));
         throw new UpstreamError("upstream_error", null, msg);
       default:
         break; // ping and future event types
@@ -204,6 +209,10 @@ export async function streamMessage(cfg: AnthropicConfig, body: StreamRequest, s
     try { await sleep(400 + Math.floor(Math.random() * 400), signal); } catch { throw abortCode(signal); }
   }
   if (!res?.body) throw new UpstreamError("upstream_error");
+  if (!(res.headers.get("content-type") ?? "").toLowerCase().startsWith("text/event-stream")) { // R4 finding 4
+    await res.body.cancel().catch(() => {});
+    throw new UpstreamError("upstream_error", res.status);
+  }
   try {
     return await foldClaudeStream(parseSSE(res.body as unknown as AsyncIterable<Uint8Array>), onText);
   } catch (e) {
