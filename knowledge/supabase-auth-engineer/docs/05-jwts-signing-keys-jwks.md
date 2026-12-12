@@ -42,4 +42,5 @@ Applies to: `requireUser` in `netlify/functions/_lib/auth.mts` (docs/13 §5), `S
 ## Our verification modes (D1, docs/13 §5)
 - `jwks`: local verify, ES256/RS256 only.
 - `getuser`: `/auth/v1/user`, 200 **and** `id === sub`.
-- `auto` (default): ES256/RS256 token and a JWKS with such a key → `jwks`; **HS256 token → `getuser`**. For this to work, the shape check must let `HS256` through to the mode switch (docs/07 SEC-AUTH-01 says so). docs/13 §5 and the `supabase-token-verification` skill list only ES256/RS256 for the shape check, which would 401 every user of a project still on the legacy secret. Flagged to the orchestrator; example 02 follows docs/07.
+- `auto` (default): an ES256/RS256 token is verified locally against the JWKS; getUser is the fallback only when the JWKS holds no ES256/RS256 key.
+- **HS256 is refused before any network call in every mode (decision D16, docs/decisions.md).** Supabase's own advice for HS256 projects is to ask the Auth server (point 3 above), but we chose not to accept HS256 at all. So **rotating the project to an ES256 signing key is a hard go-live requirement**: with the legacy secret still in use, every API request returns 401 (docs/11 §10 V8 **[verify on the live project]**). Example 02 tests this.

@@ -46,7 +46,7 @@ You are the **agent-console engineer** ([06](../../docs/06-agent-console.md), [0
 - `scripts/build-agents.mjs`: parse `.claude/agents/*.md` (name, description, model, personality, skills) and append each listed `.claude/skills/<s>/SKILL.md` body to the server-side system prompt, as Claude Code does. Model aliases → API IDs in one map.
 - Endpoints: `/api/agents`, `/api/agents/:name/chat` (streaming), `/api/agents/:name/jobs`, `/api/jobs/:id/step` (Free-plan step loop, [ADR-002](../../docs/decisions.md)), `/api/jobs/:id`, `/api/proposals/:id[/approve|/reject]`, `/api/audit`.
 - Claude tool loop with read-only tools plus `propose_change` (writes a proposal to Blobs only).
-- Approve: re-check session, Origin, contentHash, allow-list, limits and base commit; then **one atomic fast-forward commit to `main`** with a fine-grained PAT ([ADR-001](../../docs/decisions.md), [ADR-003](../../docs/decisions.md)); audit; deploy follows.
+- Approve: re-check the token (plus getUser), a fresh role read, `aal2` and step-up TOTP (skill `supabase-token-verification`), then Origin, contentHash, allow-list, limits and base commit; then **one atomic fast-forward commit to `main`** with a fine-grained PAT ([ADR-001](../../docs/decisions.md), [ADR-003](../../docs/decisions.md)); audit; deploy follows.
 - Console UI screens together with `frontend-engineer` and the designers.
 
 ## Boundaries

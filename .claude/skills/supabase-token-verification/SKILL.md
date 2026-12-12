@@ -11,7 +11,8 @@ description: 'Verify Supabase access tokens and roles in Netlify Functions: requ
 2. Verify per `SUPABASE_JWT_VERIFY` (`auto` default | `jwks` | `getuser`; any other value → **503** `config_error`):
    - **jwks**: `createRemoteJWKSet(new URL(SUPABASE_URL + "/auth/v1/.well-known/jwks.json"))` at module scope (cache ≤ 10 min; unknown `kid` → at most 1 refetch per 60 s). `jwtVerify(token, jwks, { algorithms: ["ES256","RS256"], issuer: SUPABASE_URL + "/auth/v1", audience: "authenticated", clockTolerance: 30 })`. `sub` is a UUID; `role` claim is `"authenticated"`. Ignore `jku`/`jwk`/`x5u`/`x5c` and `oct` keys. Empty JWKS in this mode → **503** `auth_unavailable` ([JWTs](https://supabase.com/docs/guides/auth/jwts), [Signing keys](https://supabase.com/docs/guides/auth/signing-keys)).
    - **getuser**: `GET SUPABASE_URL + "/auth/v1/user"` with `apikey: SUPABASE_PUBLISHABLE_KEY` and the Bearer token, timeout 5 s. Valid only on 200 **and** `id === sub` (docs/07 [S2]). Then read `aal`, `amr`, `exp` from the payload.
-   - **auto**: jwks when the key set has ≥ 1 ES256/RS256 key, else getuser. We never verify HS256 ourselves: we never hold the JWT secret.
+   - **auto**: jwks when the key set has ≥ 1 ES256/RS256 key, else getuser.
+   - **HS256 is final: refused** at step 1, before any network call, in every mode; we never hold the JWT secret. So rotating the project to asymmetric JWT signing keys (ES256) is a **go-live prerequisite**: on legacy HS256 every request is 401 (owner checklist, [docs/11](../../../docs/11-supabase-auth.md)).
 3. `forceGetUser` (Approve) adds a getUser call to whichever mode ran.
 4. `aal` missing = `aal1`; `amr` missing = `[]` ([MFA](https://supabase.com/docs/guides/auth/auth-mfa)).
 5. Bad token → 401; Auth/JWKS unreachable or timeout → 503 `auth_unavailable`. Log the reason, never the token.
@@ -26,12 +27,12 @@ description: 'Verify Supabase access tokens and roles in Netlify Functions: requ
 
 ## requireStepUp(user, { maxAgeSeconds: 600 })
 - On **every** Approve: some `amr` entry has `method === "totp"` and `timestamp ≥ now − 600` s, else **403** `step_up_required`. This stops same-origin script from approving silently (docs/07 T8, SEC-APPR-04).
-- Whether `mfa.verify` inside an aal2 session adds a fresh `totp` `amr` entry is **[verify]** (docs/13 §4.9); if not, report it, don't work around it.
+- `mfa.verify` inside an aal2 session refreshes the `totp` `amr` timestamp (Auth server source, B1; live check V1 **[verify]**). If V1 fails, report it; don't work around it.
 
 ## Status codes
 | Case | Status / code |
 |---|---|
-| No/malformed/oversized token, bad signature, wrong iss/aud/alg/role claim, expired (beyond 30 s skew), getUser non-200 or `id ≠ sub` | 401 `unauthorized` |
+| No/malformed/oversized token, bad signature, wrong iss/aud/alg/role claim, expired (beyond 30 s skew), getUser non-200 (including 403 `session_not_found` for a signed-out token) or `id ≠ sub` | 401 `unauthorized` |
 | Wrong role, or no / ambiguous profile row | 403 `forbidden_role` |
 | Role OK, aal1 on an aal2 route | 403 `mfa_required` |
 | Approve without fresh TOTP (≤ 600 s) | 403 `step_up_required` |

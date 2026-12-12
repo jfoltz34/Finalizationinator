@@ -35,7 +35,7 @@ for (const [name, path] of STATES) {
 test("a11y: auth error state (field error + status) is announced and clean", async ({ page }, info) => {
   await page.goto("/auth/?mode=signin");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const status = page.locator('[role="status"]');
+  const status = page.locator('main [role="status"]');
   await expect(status).toContainText("Enter a valid email address.");
   await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Email")).toBeFocused();

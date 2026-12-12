@@ -17,7 +17,9 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   workers: 1,
   reporter: process.env.CI ? [["list"], ["html", { outputFolder: "tests/artifacts/playwright-report", open: "never" }]] : "list",
-  use: { baseURL: "http://localhost:8888", trace: process.env.CI ? "on-first-retry" : "off" },
+  // serviceWorkers "block": the app reloads once when its worker first claims the page, which would race form-filling specs.
+  // pwa.spec.mjs and smoke.spec.mjs opt back in with test.use({ serviceWorkers: "allow" }).
+  use: { baseURL: "http://localhost:8888", trace: process.env.CI ? "on-first-retry" : "off", serviceWorkers: "block" },
   webServer: [
     { command: "node tests/mocks/start-all.mjs", url: "http://127.0.0.1:54321/__health", reuseExistingServer: !process.env.CI, timeout: 30_000 },
     { command: appCommand, url: "http://localhost:8888", reuseExistingServer: !process.env.CI, timeout: 120_000, env: { ...TEST_ENV } },

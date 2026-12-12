@@ -7,9 +7,9 @@ description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up
 **One client, PKCE, publishable key only. The browser proves who you are; Functions decide what you may do.**
 
 ## Client (`src/app/supabase.js`)
-- `createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: 'pkce' } })`. Never the secret or `service_role` key; never a key value in the repo.
+- `createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: false } })`. Never the secret or `service_role` key; never a key value in the repo.
 - PKCE: the code verifier is stored locally when a flow starts, so the code exchange must happen **in the same browser** that started it. The `?code=` is valid **5 minutes** and **once** ([PKCE flow](https://supabase.com/docs/guides/auth/sessions/pkce-flow)).
-- Exchange each code exactly once: either let `detectSessionInUrl` (default on) do it, or set it to `false` on `/auth/` and call `exchangeCodeForSession(code)` yourself. Doing both fails the second call **[verify against supabase-js 2.120.0]**.
+- `detectSessionInUrl` defaults to `true`; we set it to `false` and call `exchangeCodeForSession(code)` ourselves on `mode=callback`/`reset`, so each code is exchanged exactly once (knowledge/supabase-auth-engineer, B1).
 - Right after the exchange, `history.replaceState(null, '', location.pathname + '?mode=' + mode)` so the `code` never stays in the URL, history or `Referer` (docs/07 SEC-AUTH-11).
 - Tokens live in localStorage, so: build the DOM with `createElement` + `textContent` only, never `innerHTML`/`outerHTML`/`insertAdjacentHTML`. The CSP sets `require-trusted-types-for 'script'`, so an HTML sink throws in Chromium. No third-party scripts; `connect-src 'self' <Supabase origin>`.
 
@@ -26,8 +26,8 @@ description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up
 | `forgot` | `resetPasswordForEmail(email, { redirectTo: <origin>/auth/?mode=reset })` | Always show the same confirmation |
 | `reset` | after the code exchange: `updateUser({ password })` | Then sign the user in normally |
 | `callback` | `signInWithOAuth({ provider: 'google', options: { redirectTo: <origin>/auth/?mode=callback } })` starts it; the callback exchanges the code | Google is a top-level navigation, never a popup or iframe |
-| `mfa` | enrol: `mfa.enroll({ factorType: 'totp' })` → show `totp.qr_code` and `totp.secret`; verify: `mfa.challenge({ factorId })` → `mfa.verify({ factorId, challengeId, code })` | Verifying promotes the session to `aal2` and signs out other sessions ([mfa.enroll](https://supabase.com/docs/reference/javascript/auth-mfa-enroll)) |
-| — | `signOut()` | Clear `sessionStorage` and in-memory state, go to `/`; the SW never cached `/api/**` |
+| `mfa` | enrol: `mfa.enroll({ factorType: 'totp' })` → show `totp.qr_code` and `totp.secret`; verify: `mfa.challenge({ factorId })` → `mfa.verify({ factorId, challengeId, code })` | Verifying promotes the session to `aal2` and ends the user's other `aal1` sessions ([mfa.enroll](https://supabase.com/docs/reference/javascript/auth-mfa-enroll)) |
+| — | `signOut({ scope: 'global' })`, local fallback | Clear `sessionStorage` and in-memory state, go to `/`; the SW never cached `/api/**` |
 
 - Every `redirectTo` / `emailRedirectTo` must be on the project's Redirect URLs list, else Supabase falls back to the Site URL ([Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [Passwords](https://supabase.com/docs/guides/auth/passwords)). The owner sets these in the dashboard; we document them.
 - MFA is enforced from day one for console use: a super_admin without a verified factor is sent to enrol.
@@ -35,7 +35,7 @@ description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up
 ## Step-up at Approve (every Approve)
 - The Approve dialog asks for a fresh TOTP code: `mfa.challenge({ factorId })` → `mfa.verify({ factorId, challengeId, code })`, then sends Approve with the **refreshed** session's access token. The server requires a `totp` `amr` entry ≤ 600 s old (403 `step_up_required` otherwise; skill `supabase-token-verification`).
 - On `step_up_required`, keep the dialog open and ask again; never retry silently. Code field: labelled, `autocomplete="one-time-code"`, `inputmode="numeric"`, focus moved into the dialog and returned on close.
-- Whether verify inside an aal2 session refreshes the `amr` timestamp is **[verify]** (docs/13 §4.9).
+- Re-verifying inside an aal2 session refreshes the `amr` `totp` timestamp (Auth server source, B1); the live check is V1 in [docs/11](../../../docs/11-supabase-auth.md) **[verify V1]**.
 
 ## Errors: no account enumeration
 - Sign-in failure: "Email or password is incorrect." Sign-up, forgot: one neutral "If that address can be used, we've sent an email." Never echo Supabase's raw error text.

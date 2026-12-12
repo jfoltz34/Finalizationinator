@@ -1,7 +1,7 @@
 // Headers on every page and static route, and the scan-dist misconfiguration test (ABUSE-38/39; docs/10 §5).
 import { test, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, cpSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, cpSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -47,13 +47,15 @@ test("scan-dist fails on a planted secret and on a doubled CSP, and passes on a 
   const root = resolve(".");
   test.skip(!existsSync(join(root, "scripts/scan-dist.mjs")) || !existsSync(join(root, "dist/_headers")), "needs scripts/scan-dist.mjs and a build");
   const sandbox = mkdtempSync(join(tmpdir(), "scan-dist-"));
-  cpSync(join(root, "dist"), join(sandbox, "dist"), { recursive: true });
+  // A minimal, self-made dist keeps this test independent of what other pages currently say in prose.
+  mkdirSync(join(sandbox, "dist/assets"), { recursive: true });
+  writeFileSync(join(sandbox, "dist/index.html"), '<!doctype html><html lang="en"><title>t</title><h1>t</h1></html>');
+  writeFileSync(join(sandbox, "dist/assets/app.js"), "export const ok = 1;\n");
+  cpSync(join(root, "dist/_headers"), join(sandbox, "dist/_headers"));
   cpSync(join(root, "scripts"), join(sandbox, "scripts"), { recursive: true });
-  for (const f of ["package.json"]) cpSync(join(root, f), join(sandbox, f));
-  // scan-dist resolves dist/ relative to the script, so it scans the sandbox copy. Real node_modules are linked, not copied.
-  try { spawnSync("ln", ["-s", join(root, "node_modules"), join(sandbox, "node_modules")]); } catch { /* ignore */ }
-  cpSync(join(root, "src"), join(sandbox, "src"), { recursive: true });
-  cpSync(join(root, "netlify"), join(sandbox, "netlify"), { recursive: true });
+  cpSync(join(root, "package.json"), join(sandbox, "package.json"));
+  mkdirSync(join(sandbox, "src"), { recursive: true }); mkdirSync(join(sandbox, "netlify/functions"), { recursive: true });
+  symlinkSync(join(root, "node_modules"), join(sandbox, "node_modules"));
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, VITE_SUPABASE_URL: "http://127.0.0.1:54321", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_TEST_ONLY", SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_TEST_ONLY" };
   const run = () => spawnSync(process.execPath, [join(sandbox, "scripts/scan-dist.mjs")], { cwd: sandbox, env, encoding: "utf8" });
 

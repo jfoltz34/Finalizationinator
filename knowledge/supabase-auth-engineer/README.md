@@ -9,7 +9,7 @@ Reference notes taken from the official Supabase documentation (and, where the d
 | [02-passwords-confirmation-reset.md](docs/02-passwords-confirmation-reset.md) | Sign-up with confirmation, no enumeration, what the email link does under PKCE, reset, password strength, identity linking | Passwords; Password security; General configuration; signUp reference; Identity linking; Auth `verify.go` |
 | [03-redirect-urls.md](docs/03-redirect-urls.md) | Site URL fallback, allow-list globs with query strings, same-origin and loopback rules, our exact list | Redirect URLs guide; Auth `IsRedirectURLValid` |
 | [04-pkce-and-supabase-js.md](docs/04-pkce-and-supabase-js.md) | PKCE 5 min/single use/same browser, `detectSessionInUrl` default and double exchange, storage key, every call's HTTP shape | PKCE flow guide; auth-js 2.120.0 source; JS reference |
-| [05-jwts-signing-keys-jwks.md](docs/05-jwts-signing-keys-jwks.md) | JWKS endpoint and caching, HS256 → getUser, ES256/RS256, key migration and rotation, claims (`aal` always present), jose options | JWT guide; Signing keys; JWT Claims Reference; jose 6.3.1 |
+| [05-jwts-signing-keys-jwks.md](docs/05-jwts-signing-keys-jwks.md) | JWKS endpoint and caching, HS256 refused (D16: ES256 required for go-live), ES256/RS256, key migration and rotation, claims (`aal` always present), jose options | JWT guide; Signing keys; JWT Claims Reference; jose 6.3.1 |
 | [06-google-sign-in.md](docs/06-google-sign-in.md) | Google Cloud client setup, scopes, JS origins, the Supabase callback URI, why no One Tap | Sign in with Google guide |
 | [07-rls-profiles-and-signup-trigger.md](docs/07-rls-profiles-and-signup-trigger.md) | RLS, `(select auth.uid())`, revoke-then-grant, security-definer trigger in a private schema, metadata never for authz, TRUNCATE finding | RLS guide; Managing user data |
 | [08-sessions-and-sign-out.md](docs/08-sessions-and-sign-out.md) | **Q1 answered:** `/auth/v1/user` rejects signed-out tokens (`session_not_found`, HTTP 403); JWKS doesn't; sign-out scopes; token lifetime | Sessions; Signing out; Auth error codes; Auth `auth.go` |
@@ -20,7 +20,7 @@ Reference notes taken from the official Supabase documentation (and, where the d
 | Example | What it shows | Result |
 |---------|---------------|--------|
 | [01-profiles-rls-pglite](examples/01-profiles-rls-pglite/) | `profiles` migration under Supabase-like grants: RLS, revokes, trigger, owner promotion, cascade | 18/18 pass |
-| [02-jwks-verify](examples/02-jwks-verify/) | `requireUser` rules with jose: JWKS, getUser, auto (HS256 → getUser), step-up `amr` check | 27/27 pass |
+| [02-jwks-verify](examples/02-jwks-verify/) | `requireUser` rules with jose: JWKS, getUser, auto, HS256 refused (D16), step-up `amr` check | 27/27 pass |
 | [03-supabase-js-pkce-mock](examples/03-supabase-js-pkce-mock/) | supabase-js 2.120.0 flows against a mock: Google PKCE, sign-up, reset, MFA enrol/verify/re-verify, sign-out | 14/14 pass |
 
 Each example has `package.json` + `package-lock.json` (no `node_modules`); run with `npm ci && node --test` in a copy outside the repo. Only dummy values are used (`sb_publishable_TEST_ONLY`, keys generated at test time).

@@ -2,10 +2,11 @@
 // small enough to read in one go. The real code is netlify/functions/_lib/auth.mts (B2).
 import { createRemoteJWKSet, jwtVerify, decodeProtectedHeader, decodeJwt, errors } from 'jose';
 
-export const ALLOWED_ALGS = ['ES256', 'RS256']; // verified locally against the JWKS
-// HS256 passes the shape check only so that `auto` can send it to getUser (docs/07 SEC-AUTH-01).
-// We never verify HS256 ourselves: we never hold the JWT secret (ADR-006).
-const PREFLIGHT_ALGS = [...ALLOWED_ALGS, 'HS256'];
+// D16: only ES256/RS256 are accepted. HS256 (legacy shared secret) is refused before any network
+// call; rotating the project to an ES256 signing key is a hard go-live requirement. We never hold
+// the JWT secret (ADR-006).
+export const ALLOWED_ALGS = ['ES256', 'RS256'];
+const PREFLIGHT_ALGS = ALLOWED_ALGS;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -16,7 +17,7 @@ export class AuthError extends Error {
   }
 }
 
-/** Shape checks that need no network: 3 base64url parts, ≤ 8 KB, alg ES256/RS256/HS256, typ JWT or absent. */
+/** Shape checks that need no network: 3 base64url parts, ≤ 8 KB, alg ES256/RS256, typ JWT or absent. */
 export function preflight(authorization) {
   const m = /^Bearer ([^\s]+)$/.exec(authorization ?? '');
   if (!m) throw new AuthError('missing_bearer');
@@ -93,14 +94,13 @@ export async function verifyWithGetUser(authorization, { supabaseUrl, publishabl
 }
 
 /**
- * auto mode (D1): ES256/RS256 tokens are checked locally; anything else that passed the shape
- * check (HS256 from a project still on the legacy secret) is checked by the Auth server.
- * The real helper also falls back to getUser when the JWKS holds no ES256/RS256 key.
+ * auto mode (D1, D16): the shape check has already refused anything but ES256/RS256, so a token
+ * reaching here is verified locally against the JWKS. (The real helper falls back to getUser only
+ * when the JWKS holds no ES256/RS256 key; HS256 tokens never get that far.)
  */
-export async function verifyAuto(authorization, { supabaseUrl, jwks, publishableKey, fetchImpl }) {
-  const { header } = preflight(authorization);
-  if (ALLOWED_ALGS.includes(header.alg)) return verifyWithJwks(authorization, { supabaseUrl, jwks });
-  return verifyWithGetUser(authorization, { supabaseUrl, publishableKey, fetchImpl });
+export async function verifyAuto(authorization, { supabaseUrl, jwks }) {
+  preflight(authorization);
+  return verifyWithJwks(authorization, { supabaseUrl, jwks });
 }
 
 /**

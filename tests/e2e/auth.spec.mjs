@@ -54,7 +54,8 @@ test("sign up with an existing email shows the same neutral message as a new one
 
 test("forgot -> neutral message for known and unknown email -> reset link -> new password works", async ({ page }) => {
   const email = uniqueEmail("reset");
-  await postJson(`${SB}/auth/v1/signup`, { email, password: "Old-Password-1!" }).then((r) => r.ok);
+  const su = await fetch(`${SB}/auth/v1/signup`, { method: "POST", headers: { "content-type": "application/json", apikey: "sb_publishable_TEST_ONLY" }, body: JSON.stringify({ email, password: "Old-Password-1!" }) });
+  expect(su.ok).toBe(true);
   await postJson(`${SB}/__test/confirm`, { email });
   const seen = [];
   for (const e of ["nobody-at-all@test.local", email]) {

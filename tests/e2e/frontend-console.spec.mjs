@@ -1,0 +1,171 @@
+// C2 / R5 front-end checks: next allow-list, recovery code handling, the Agents page, chat rendering,
+// stream cut-off, and the step-up Approve dialog. Prefixed frontend-* to stay clear of the other specs.
+import { test, expect } from "@playwright/test";
+import { SB, ANTH, PASSWORD, signInUi, verifyTotpUi, totp, resetMocks, getJson, postJson } from "./helpers.mjs";
+import { TEST_TOTP_SECRET } from "../mocks/tokens.mjs";
+
+test.describe.configure({ mode: "serial" });
+test.beforeEach(async () => { await resetMocks(); });
+
+const PRP = "prp_01JF0000000000000000000000";
+const AGENT = "regulatory-affairs-specialist";
+
+async function adminAal2(page) {
+  await signInUi(page, "admin@test.local", PASSWORD, `&next=${encodeURIComponent("/guide/")}`);
+  await expect(page).toHaveURL(/mode=mfa/);
+  await verifyTotpUi(page, TEST_TOTP_SECRET);
+  await expect(page).toHaveURL(/\/guide\/$/);
+}
+
+test("F3: an unsafe next is ignored, an agent deep link is honoured", async ({ page }) => {
+  for (const bad of ["//evil.example", "/\\evil.example", "/%2F%2Fevil.example", "javascript:alert(1)", "/auth/?mode=x"]) {
+    await signInUi(page, "user@test.local", PASSWORD, `&next=${encodeURIComponent(bad)}`);
+    await expect(page).toHaveURL(/\/$/);
+    await page.evaluate(() => localStorage.clear());
+  }
+  await signInUi(page, "user@test.local", PASSWORD, `&next=${encodeURIComponent(`/agents/?agent=${AGENT}`)}`);
+  await expect(page).toHaveURL(new RegExp(`/agents/\\?agent=${AGENT}$`));
+  await expect(page.getByText("This page is for super_admin")).toBeVisible();
+});
+
+test("F1: a recovery code that lands on the callback or on / shows the new-password form, not a session", async ({ page }) => {
+  await page.goto("/auth/?mode=forgot");
+  await page.getByLabel("Email").fill("user@test.local");
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText(/If that address has an account/)).toBeVisible();
+  const { code } = await getJson(`${SB}/__test/last-recover`);
+  expect(code).toBeTruthy();
+  await page.goto(`/?code=${code}`); // Supabase fell back to the Site URL
+  await expect(page).toHaveURL(/\/auth\/\?mode=callback/);
+  await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+  await expect(page.getByLabel("New password")).toHaveAttribute("minlength", "12");
+  expect(await page.evaluate(() => location.search)).not.toContain("code=");
+});
+
+test("F7: the reset form never shows without a recovery link", async ({ page }) => {
+  await page.goto("/auth/?mode=reset");
+  await expect(page.getByRole("heading", { name: "That link didn't work" })).toBeVisible();
+  await expect(page.getByLabel("New password")).toHaveCount(0);
+});
+
+test("sign-in failure text is the contract text", async ({ page }) => {
+  await signInUi(page, "user@test.local", "wrong-password");
+  await expect(page.getByText("Email or password is incorrect.", { exact: true })).toBeVisible();
+});
+
+test("a user-role account sees the guard text and /api/agents is never requested", async ({ page }) => {
+  const seen = [];
+  page.on("request", (r) => { if (r.url().includes("/api/agents")) seen.push(r.url()); });
+  await signInUi(page, "user@test.local", PASSWORD);
+  await page.goto("/agents/");
+  await expect(page.getByText("This page is for super_admin")).toBeVisible();
+  expect(seen).toEqual([]);
+});
+
+test("admin at aal1 is sent to MFA", async ({ page }) => {
+  await signInUi(page, "admin@test.local", PASSWORD);
+  await page.goto("/agents/");
+  await expect(page).toHaveURL(/mode=mfa/);
+});
+
+test("agents list, deep link, and model text is shown as literal text (XSS)", async ({ page }) => {
+  await adminAal2(page);
+  const evil = "<img src=x onerror=alert(1)> **bold**";
+  await postJson(`${ANTH}/__test/script`, { steps: [{ text: evil }] });
+  let dialogs = 0;
+  page.on("dialog", async (d) => { dialogs += 1; await d.dismiss(); });
+  await page.goto("/agents/");
+  await expect(page.getByRole("heading", { name: AGENT })).toBeVisible();
+  await expect(page.getByText(/Knowledge files/).first()).toBeVisible();
+  await page.goto(`/agents/?agent=${AGENT}`);
+  await expect(page.getByRole("log")).toBeVisible();
+  await page.getByLabel(`Message to ${AGENT}`).fill("Hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  const reply = page.locator(".bubble--assistant .bubble__text");
+  await expect(reply).toContainText("<img src=x onerror=alert(1)>");
+  await expect(page.locator('main img[src="x"]')).toHaveCount(0);
+  expect(dialogs).toBe(0);
+  // the conversation is in sessionStorage only
+  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("chat.")))).toBe(false);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("chat.")))).toBe(true);
+});
+
+test("a chat stream with no done or error event shows upstream_timeout text and re-enables the input", async ({ page }) => {
+  await adminAal2(page);
+  await page.route("**/api/agents/*/chat", (r) => r.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: 'event: text\ndata: {"delta":"Partial "}\n\n' }));
+  await page.goto(`/agents/?agent=${AGENT}`);
+  await page.getByLabel(`Message to ${AGENT}`).fill("A long question");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("The agent took too long. Try a shorter question or use Run as task.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  await expect(page.getByLabel(`Message to ${AGENT}`)).toBeEditable();
+  await expect(page.getByLabel(`Message to ${AGENT}`)).toHaveValue("A long question"); // kept for retry
+});
+
+function proposal(over = {}) {
+  return {
+    id: PRP, agent: AGENT, source: "chat", jobId: null, repo: "test-owner/test-repo", branch: "main",
+    baseCommit: "e119e57c0d4b6e3e6f7b2c1a9d8e7f6a5b4c3d2e", message: "docs: mock change", rationale: "Scripted <b>not bold</b>",
+    status: "pending", contentHash: `sha256:${"a".repeat(64)}`, createdAt: "2026-12-12T15:04:30.000Z", expiresAt: "2026-12-13T15:04:30.000Z",
+    createdBy: { userId: "x", role: "super_admin" }, executable: false, stepUpRequired: true, redFlags: [],
+    files: [{ path: "docs/mock-proposal.md", action: "create", bytes: 40, allowed: true, executable: false,
+      diff: { unified: "--- /dev/null\n+++ b/docs/mock-proposal.md\n@@ -0,0 +1,2 @@\n+# Mock <img src=x onerror=alert(1)>\n+line\n-gone\n", added: 2, removed: 1, truncated: false } }],
+    approvedBy: null, commitSha: null, commitUrl: null, rejectedBy: null, rejectReason: null, ...over,
+  };
+}
+
+test("F4: Approve asks a fresh TOTP code first, then sends Approve; 403 step_up_required keeps the dialog", async ({ page }) => {
+  await adminAal2(page);
+  const order = [];
+  let approveCalls = 0;
+  let committed = false;
+  page.on("request", (r) => { if (/\/factors\/[^/]+\/verify/.test(r.url())) order.push("verify"); });
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: proposal(committed ? { status: "committed", commitSha: "0123456789abcdef0123456789abcdef01234567", commitUrl: "https://github.com/test-owner/test-repo/commit/0123456789abcdef0123456789abcdef01234567" } : {}) } }));
+  await page.route(`**/api/proposals/${PRP}/approve`, async (r) => {
+    order.push("approve"); approveCalls += 1;
+    expect(r.request().headers().authorization).toMatch(/^Bearer /);
+    expect(r.request().postDataJSON()).toEqual({ contentHash: `sha256:${"a".repeat(64)}` });
+    if (approveCalls === 1) return r.fulfill({ status: 403, json: { error: "step_up_required", requestId: "r1" } });
+    committed = true;
+    return r.fulfill({ json: { proposalId: PRP, status: "committed", commitSha: "0123456789abcdef0123456789abcdef01234567", commitUrl: "x", files: 1 } });
+  });
+  await page.goto(`/agents/?proposal=${PRP}&agent=${AGENT}`);
+  await expect(page.getByRole("heading", { name: "docs: mock change" })).toBeVisible();
+  // untrusted text stays text
+  await expect(page.getByText("Scripted <b>not bold</b>")).toBeVisible();
+  await expect(page.locator('main img[src="x"]')).toHaveCount(0);
+  await expect(page.getByText("+", { exact: true }).first()).toBeVisible(); // real + marker
+  await expect(page.getByText("Allowed path")).toBeVisible();
+  await expect(page.getByText("Content", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg).toContainText("Commit 1 file to main in test-owner/test-repo and redeploy the live site.");
+  // a wrong code: no Approve request
+  await dlg.getByLabel("Authenticator code").fill("000000");
+  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await expect(dlg.getByText(/code didn't work/)).toBeVisible();
+  expect(approveCalls).toBe(0);
+  // right code: verify first, then approve; server says step-up needed: dialog stays and re-asks
+  await dlg.getByLabel("Authenticator code").fill(totp(TEST_TOTP_SECRET));
+  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await expect(dlg.getByText("Enter a fresh code from your authenticator app to approve.")).toBeVisible();
+  await expect(dlg.getByLabel("Authenticator code")).toHaveValue("");
+  expect(order.slice(-2)).toEqual(["verify", "approve"]);
+  await dlg.getByLabel("Authenticator code").fill(totp(TEST_TOTP_SECRET, Date.now(), 1));
+  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "View the commit on GitHub" })).toHaveAttribute("href", /^https:\/\/github\.com\//);
+  expect(order.filter((x) => x === "verify").length).toBe(3); // one TOTP verify per Approve attempt that reached the server step
+});
+
+test("red flags need a second confirmation before the code is even checked", async ({ page }) => {
+  await adminAal2(page);
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: proposal({ redFlags: ["eval"], executable: true }) } }));
+  await page.goto(`/agents/?proposal=${PRP}`);
+  await expect(page.getByText("Executable change: runs in every visitor's browser").first()).toBeVisible();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel("Authenticator code").fill("123456");
+  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await expect(dlg.getByText("Tick the box to confirm you reviewed the flags.")).toBeVisible();
+});

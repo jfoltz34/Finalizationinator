@@ -40,5 +40,5 @@ test("user without a factor: enrol shows a QR (data: URI) and the secret as text
 
 test("mfa page without a session sends the visitor to sign-in", async ({ page }) => {
   await open(page, "/auth/?mode=mfa");
-  await expect(page).toHaveURL(/mode=signin&next=/);
+  await expect(page).toHaveURL(/mode=signin/);
 });

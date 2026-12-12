@@ -1,5 +1,7 @@
 // Service worker, manifest, offline shell, and what must never be cached (ABUSE-37; docs/03 §4).
 import { test, expect } from "@playwright/test";
+
+test.use({ serviceWorkers: "allow" }); // the config blocks service workers elsewhere (the first-claim reload would race the other specs)
 import { PASSWORD, signInUi } from "./helpers.mjs";
 
 async function swReady(page) {

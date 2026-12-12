@@ -1,6 +1,8 @@
 // Smoke: runner + build + headers + service worker + one page in each project. Mocks run on 54321-54323.
 import { test, expect } from "@playwright/test";
 
+test.use({ serviceWorkers: "allow" }); // the config blocks service workers elsewhere (the first-claim reload would race the other specs)
+
 test("GET /api/health is public and ok", async ({ request }) => {
   const r = await request.get("/api/health");
   expect(r.status()).toBe(200);

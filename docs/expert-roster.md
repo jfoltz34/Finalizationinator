@@ -1,6 +1,6 @@
 # Expert roster: agents to design, build, test, deploy and run the app
 
-**The app:** an installable PWA on Netlify for the QA department of a dietary-supplement manufacturer in Tampa, FL. It compiles export documentation and Ministry of Health requirements for Europe and Asia. It is a static front end plus Netlify Functions, which make the Claude and GitHub calls. There are no other servers. It also includes an **Agent Console** where these agents can be chatted with and can propose changes that are committed only after human approval (see [06](06-agent-console.md), [07](07-agent-console-security.md)).
+**The app:** an installable PWA on Netlify for the QA department of a dietary-supplement manufacturer in Tampa, FL. It compiles export documentation and Ministry of Health requirements for Europe and Asia. It is a static front end plus Netlify Functions, which make the Claude and GitHub calls, with Supabase Auth for sign-in and roles. There are no servers we run; the managed services are Netlify, Supabase, GitHub and Anthropic. It also includes an **Agent Console** where these agents can be chatted with and can propose changes that are committed only after a signed-in `super_admin` approves them (see [06](06-agent-console.md), [07](07-agent-console-security.md)).
 
 Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill is `.claude/skills/<skill-id>/SKILL.md` (§4), with `name`, `description`, `model`, `personality` and a system prompt (format in [06 §1](06-agent-console.md)). Models, first names and personalities: see [agent-brains.md](agent-brains.md).
 
@@ -71,7 +71,7 @@ Agent short codes: **ORC** orchestrator · **META** meta-agent · **ARC** softwa
 | Skill | What it covers | Agents |
 |-------|----------------|--------|
 | Threat modelling | Assets, attackers, abuse cases for a public site that can spend money and change itself | SEC, ARC, SUP |
-| Authentication & sessions | Password hashing, signed HttpOnly cookies, CSRF/Origin checks, login lockout (legacy password gate) | SEC, ACE |
+| Authentication & sessions | Supabase session model: Bearer tokens (no cookies), per-request check order, Origin/JSON checks, auth-failure limit, sign-out; the password gate is superseded | SEC, ACE |
 | Supabase auth flows | supabase-js with PKCE: sign up, sign in, reset, Google, MFA TOTP enrol/verify; generic errors; accessible forms | SUP, SEC, FE |
 | Supabase token verification | `requireUser`/`requireRole`, JWKS with getUser fallback, live role read, aal2, 401 vs 403, approve recheck | SUP, SEC, ACE |
 | Supabase roles & RLS | `profiles` table, RLS policy, revokes, signup trigger, super_admin runbook, PGlite tests | SUP, SEC, QA, ARC |

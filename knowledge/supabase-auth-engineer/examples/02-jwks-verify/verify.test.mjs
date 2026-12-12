@@ -22,6 +22,7 @@ let es, rs, attacker, rotated;
 const served = { keys: [] };
 const liveSessions = new Set(); // what the Auth server still has in auth.sessions
 let jwksHits = 0;
+let mock_userHits = 0;
 
 async function keyFor(alg, kid) {
   const kp = await generateKeyPair(alg, { extractable: true });
@@ -60,6 +61,7 @@ before(async () => {
       return res.end(JSON.stringify(served));
     }
     if (req.url === '/auth/v1/user') {
+      mock_userHits++;
       // Models the Auth server: user must exist and session_id must still be in auth.sessions.
       const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
       const payload = JSON.parse(Buffer.from(tok.split('.')[1] ?? '', 'base64url').toString() || '{}');
@@ -134,20 +136,18 @@ test('jwks mode: HS256 token is refused before any network call', async () => {
   assert.equal(jwksHits, hits);
 });
 
-test('auto mode: HS256 token goes to getUser (legacy-secret project), never verified locally', async () => {
-  const sid = randomUUID();
-  liveSessions.add(sid);
-  const u = await verifyAuto(bearer(hs256({ session_id: sid })), { supabaseUrl: url, jwks, publishableKey: PUBLISHABLE });
-  assert.equal(u.userId, USER);
-  liveSessions.delete(sid);
-  await rejects(verifyAuto(bearer(hs256({ session_id: sid })), { supabaseUrl: url, jwks, publishableKey: PUBLISHABLE }), 'getuser_403');
+test('auto mode: HS256 token is also refused before any network call (D16)', async () => {
+  const hits = jwksHits;
+  const before = mock_userHits;
+  await rejects(verifyAuto(bearer(hs256()), { supabaseUrl: url, jwks }), 'alg_not_allowed');
+  assert.equal(jwksHits, hits);
+  assert.equal(mock_userHits, before);
 });
 
 test('auto mode: ES256 token is verified locally without calling getUser', async () => {
-  const u = await verifyAuto(bearer(await sign(es)), {
-    supabaseUrl: url, jwks, publishableKey: PUBLISHABLE,
-    fetchImpl: () => { throw new Error('getUser must not be called'); },
-  });
+  const before = mock_userHits;
+  const u = await verifyAuto(bearer(await sign(es)), { supabaseUrl: url, jwks });
+  assert.equal(mock_userHits, before);
   assert.equal(u.userId, USER);
 });
 

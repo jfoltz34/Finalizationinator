@@ -110,7 +110,8 @@ Exact interface: docs/13 §5. In plain words:
 | `requireStepUp(user)` | Newest `totp` `amr` entry ≤ 600 s old | 403 `step_up_required` |
 
 How the token is verified (`SUPABASE_JWT_VERIFY`, D1):
-- **`auto`** (default): an ES256/RS256 token is checked locally against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (cached ≤ 10 min). Anything else that passed the shape check, meaning an HS256 token from a project still on the legacy secret, is checked by `GET ${SUPABASE_URL}/auth/v1/user`. We never verify HS256 ourselves; we don't hold the secret (ADR-006).
+- **`auto`** (default): an ES256/RS256 token is checked locally against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (cached ≤ 10 min); getUser is used only if the JWKS holds no ES256/RS256 key.
+- **HS256 is refused before any network call, in every mode (D16).** We never verify HS256; we don't hold the secret (ADR-006). So rotating the project to an **ES256 signing key is a hard go-live requirement** (§7.2, §10 V8).
 - **`jwks`**: local only, ES256/RS256 only. **`getuser`**: always ask Supabase.
 - Local checks: `iss = ${SUPABASE_URL}/auth/v1`, `aud = authenticated`, `exp` (30 s skew), `sub` is a UUID, `role` claim `authenticated`. `aal` is always present in Supabase tokens (K05); absent is still treated as `aal1`.
 - **Why Approve also calls getUser:** a JWKS check can't see sign-out, deletion or a ban until `exp`. `GET /auth/v1/user` checks that the token's **session still exists** and the user exists and isn't banned. It answers **403** (`session_not_found`, `user_not_found`, `user_banned`), so treat any non-200 as invalid (K08).
@@ -159,7 +160,7 @@ Only the project owner does this, in the Supabase SQL editor. The app has no "pr
    `update public.profiles set role = 'super_admin' where id = '<uuid>' returning id, role;` → expect exactly **1 row**.
    0 rows means no profile row: the user signed up before the migration. Run the backfill in §7.1 step 5, then repeat.
 6. Owner adds a row to the log below and commits it in a reviewed session (docs/11 isn't changed through Console Approve).
-7. Takes effect on the person's next request (`/api/me` shows `consoleAccess: true` once they are at `aal2`).
+7. Takes effect on the person's next request: `/api/me` returns `role: "super_admin"` and, once they are at `aal2`, `mfaRequired: false`.
 
 **Demote or remove:** `update public.profiles set role = 'user' where id = '<uuid>' returning id, role;` and log it. Immediate. To lock someone out completely, also **ban or delete** the user in Authentication → Users: Approve refuses at once (getUser), other routes within ≤ 1 h.
 
@@ -203,7 +204,7 @@ Do these in order. Agents document; **the owner performs them** (D10). Until don
 | same / Providers → Email | Minimum password length | **12** (SEC-AUTH-12) | K02 |
 | same | Leaked password protection | on **if** on Pro or above; not available on Free (D2) | K02 |
 | Authentication → **Sessions** | Access token (JWT) expiry | **3600 s** (default; ≤ 1 h) | K08 |
-| Settings → **JWT Keys** (JWT signing keys) | Migrate JWT secret → **Rotate keys** to the new ES256 key → after ≥ 1 h 15 min, **revoke** the legacy secret | **Required before launch with the current code:** `auth.mts` refuses HS256 tokens before the `auto` → getUser fallback can run, so on a project still signing with the legacy secret every API call returns 401 (open question, §10 V8). Also lets `auto` verify locally (D1, ADR-006) | K05 |
+| Settings → **JWT Keys** (JWT signing keys) | Migrate JWT secret → **Rotate keys** to the new ES256 key → after ≥ 1 h 15 min, **revoke** the legacy secret | **Hard go-live requirement (D16):** HS256 tokens are refused, so while the project still signs with the legacy secret every API call returns 401 (§10 V8). Also lets `auto` verify locally (D1, ADR-006) | K05 |
 | Settings → **API Keys** | Publishable key | copy into Netlify (§5). Don't create or use a secret key | K01 |
 | same | Legacy `anon` / `service_role` keys | **disable** once nothing uses them (the app never does) | K01 |
 | Authentication → **Email Templates** | Confirm signup, Reset password | **leave the defaults** (`{{ .ConfirmationURL }}`); no user data in templates | K02, K10 |
@@ -221,6 +222,9 @@ Do these in order. Agents document; **the owner performs them** (D10). Until don
 1. Set the env vars in §5 (Builds scope for `VITE_*`, Functions scope for the rest), production context.
 2. Delete `APP_PASSWORD_HASH` and `SESSION_SECRET` if they exist.
 3. Redeploy. Check the deployed CSP has `connect-src 'self' https://hifazyjrnbhkchlrzyqq.supabase.co` (generated from `VITE_SUPABASE_URL`, L-8).
+
+4. Turn **Deploy Previews and branch deploys off** (Site configuration → Build & deploy → Branches and deploy contexts), as recorded in [04 §9.1](04-netlify-architecture.md#91-settings-to-record-in-the-netlify-ui-owner-first-deploy). Preview URLs aren't on the Supabase redirect list (D6), and previews must not get the production env vars.
+5. Set `GITHUB_TOKEN` in the **production context only** (Functions scope): a fine-grained token, Contents read/write on this repository only, **expiry 90 days or less**; put a rotation reminder in the calendar ([ADR-003](decisions.md)).
 
 ### 7.5 First super_admin (D7)
 Follow §8, then §6. Log it.
@@ -256,7 +260,7 @@ Follow §8, then §6. Log it.
 | V4 | Redirect with `?mode=` + appended `&code=` accepted for `localhost:8888` | Local sign-in with Google against the real project | Glob reading of the source (K03) |
 | V5 | Unconfirmed-email sign-in error code (`email_not_confirmed` vs `invalid_credentials`) | Try it | UI text is the same either way (K04) |
 | V6 | New project still has default `anon`/`authenticated` grants on `public` | §7.1 step 3 output | Decides whether the B-7 revoke would have left TRUNCATE (K07) |
-| V8 | Does the project already sign with an asymmetric key? | Decode any access token's header in devtools: `alg` should be `ES256` | If `HS256`, rotate keys (§7.2) before launch, or docs/13 §5 must let HS256 through to getUser as docs/07 SEC-AUTH-01 says |
+| V8 | Does the project already sign with an asymmetric key? | Decode any access token's header in devtools: `alg` should be `ES256` | If `HS256`, rotate keys (§7.2) before go-live: HS256 is refused (D16) and every API call would return 401 |
 | V7 | Free-plan limits: pausing after inactivity, which Auth settings are paid (session time-box, leaked-password protection) | supabase.com/pricing | D2 |
 
 ---
