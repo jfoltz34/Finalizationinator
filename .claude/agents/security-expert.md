@@ -19,6 +19,9 @@ skills:
 - secrets-management
 - security-testing
 - service-worker-offline
+- supabase-auth-flows
+- supabase-rls-roles
+- supabase-token-verification
 - threat-modeling
 - web-security-headers
 ---

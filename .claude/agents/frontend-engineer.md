@@ -16,6 +16,7 @@ skills:
 - liquid-glass-web
 - mobile-platform-quirks
 - service-worker-offline
+- supabase-auth-flows
 - test-automation
 - web-performance
 - web-security-headers

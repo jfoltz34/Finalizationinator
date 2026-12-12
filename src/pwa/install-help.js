@@ -1,0 +1,44 @@
+// Install help. showInstallHelp() = iOS "Share -> Add to Home Screen" card (dismissible, remembered).
+// initInstallPrompt() = Android/Chromium "Install app" button via beforeinstallprompt.
+import './pwa.css';
+import { buildBar, shouldShowIosHelp, createInstallController } from './core.js';
+
+/** @returns {HTMLElement|null} the card, or null when not applicable (not iOS, installed, dismissed). */
+export function showInstallHelp() {
+  if (!shouldShowIosHelp({ win: window, storage: window.localStorage })) return null;
+  if (document.getElementById('pwa-ios-help')) return null;
+  const bar = buildBar(document, {
+    id: 'pwa-ios-help',
+    message: 'To install this app, tap Share, then Add to Home Screen.',
+    actions: [{
+      label: 'Got it',
+      onClick: (b) => { try { localStorage.setItem('iosHelpDismissed', '1'); } catch { /* ignore */ } b.remove(); },
+    }],
+  });
+  document.body.append(bar);
+  return bar;
+}
+
+/** Call once per page. Shows an Install button when the browser offers installation. */
+export function initInstallPrompt() {
+  let bar = null;
+  const ctl = createInstallController({
+    win: window,
+    ui: {
+      show() {
+        if (bar || document.getElementById('pwa-install')) return;
+        bar = buildBar(document, {
+          id: 'pwa-install',
+          message: 'Install this app for quick access.',
+          actions: [
+            { label: 'Install', onClick: () => ctl.install() },
+            { label: 'Not now', onClick: (b) => b.remove() },
+          ],
+        });
+        document.body.append(bar);
+      },
+      hide() { bar?.remove(); bar = null; },
+    },
+  });
+  return ctl;
+}

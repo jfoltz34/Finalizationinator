@@ -16,6 +16,7 @@ skills:
 - native-wrapper-judgment
 - netlify-functions
 - serverless-architecture
+- supabase-rls-roles
 - task-decomposition
 - threat-modeling
 ---

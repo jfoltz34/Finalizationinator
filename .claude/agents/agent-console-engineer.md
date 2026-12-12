@@ -25,6 +25,7 @@ skills:
 - rate-limiting-cost-control
 - secrets-management
 - serverless-architecture
+- supabase-token-verification
 - test-automation
 ---
 

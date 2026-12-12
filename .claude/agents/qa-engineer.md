@@ -16,6 +16,7 @@ skills:
 - path-allowlist-validation
 - release-signoff
 - security-testing
+- supabase-rls-roles
 - test-automation
 - web-performance
 ---

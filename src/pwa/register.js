@@ -1,0 +1,44 @@
+// Service worker registration + "Update available" prompt.
+//   import { registerSW } from '/src/pwa/register.js'; registerSW();
+// Safe to call on every page; no-ops where service workers are unsupported or in dev.
+import './pwa.css';
+import { buildBar, watchForUpdate, reloadOnControllerChange } from './core.js';
+
+/**
+ * @param {{ force?: boolean, onUpdate?: (apply: () => void) => void }} [opts]
+ *  force: register in dev too. onUpdate: supply your own UI; call apply() when the user agrees.
+ * @returns {Promise<ServiceWorkerRegistration|null>}
+ */
+export async function registerSW(opts = {}) {
+  if (!('serviceWorker' in navigator)) return null;
+  if (import.meta.env?.DEV && !opts.force) return null;
+  let registration;
+  try {
+    registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  } catch {
+    return null; // private mode etc.: the app works online without the worker
+  }
+  reloadOnControllerChange({ container: navigator.serviceWorker, reload: () => location.reload() });
+  watchForUpdate({
+    registration,
+    container: navigator.serviceWorker,
+    onWaiting: (worker) => {
+      const apply = () => worker.postMessage('skipWaiting');
+      if (opts.onUpdate) return opts.onUpdate(apply);
+      if (document.getElementById('pwa-update')) return;
+      document.body.append(buildBar(document, {
+        id: 'pwa-update',
+        message: 'A new version is available.',
+        actions: [
+          { label: 'Reload', onClick: apply },
+          { label: 'Later', onClick: (bar) => bar.remove() },
+        ],
+      }));
+    },
+  });
+  // Pick up new releases when the app returns to the foreground.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') registration.update().catch(() => {});
+  });
+  return registration;
+}

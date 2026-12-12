@@ -9,8 +9,10 @@
    on-accent on accent                                              6.44   7.72
    accent as text on bg / surface                                   6.14/5.83  10.91/10.09
    danger as text on bg / surface                                   6.16/5.85  10.89/10.07
-   on-diff-add on diff-add / on-diff-del on diff-del                13.28/13.26  9.50/10.06
-   text on diff-add / diff-del                                      13.24/13.23  9.52/10.08
+   diff marker (--color-diff-add / -del) on diff-add-bg / diff-del-bg  5.15/5.00  7.38/7.66
+   high-contrast (prefers-contrast: more) marker = text on -bg      13.24/13.23  9.52/10.08
+   forced-colors: markers/text CanvasText on Canvas (system pair, UA-guaranteed)
+   row text (--color-text) on diff-add-bg / diff-del-bg                                      13.24/13.23  9.52/10.08
    focus on bg / surface / diff-add / diff-del (need 3)             6.14/5.83/4.98/4.98  10.91/10.09/7.24/7.67
    outline on bg / surface (need 3)                                 4.29/4.07  5.84/5.40
    success, warning as text on surface                              5.92/5.83  10.28/10.19
@@ -56,6 +58,9 @@ html[data-platform="android"] {
   --target-min: 48px;
   --focus-ring: 3px solid var(--color-focus);
   --focus-offset: 2px;
+  /* M3 has no focus halo: transparent so the 3px ring alone carries focus (ring 5.83:1+ on surface, see table). */
+  --color-focus-halo: transparent;
+  --color-separator: var(--color-outline);
 
   color-scheme: light;
   --color-bg: #f5fbf7;
@@ -67,10 +72,12 @@ html[data-platform="android"] {
   --color-on-accent: #ffffff;
   --color-danger: #ba1a1a;
   --color-on-danger: #ffffff;
-  --color-diff-add: #c4ecd0;
-  --color-on-diff-add: #00210f;
-  --color-diff-del: #ffdad6;
-  --color-on-diff-del: #410002;
+  --color-diff-add-bg: #c4ecd0;
+  --color-diff-del-bg: #ffdad6;
+  --color-diff-add: #0a6b2f;
+  --color-diff-del: #ba1a1a;
+  --color-on-diff-add: var(--color-text);
+  --color-on-diff-del: var(--color-text);
   --color-focus: #086b5a;
   --color-outline: #6f7975;
   --color-success: #1b6b3a;
@@ -91,10 +98,12 @@ html[data-platform="android"] {
     --color-on-accent: #00382e;
     --color-danger: #ffb4ab;
     --color-on-danger: #690005;
-    --color-diff-add: #0f3d22;
-    --color-on-diff-add: #c4ecd0;
-    --color-diff-del: #5c1a17;
-    --color-on-diff-del: #ffdad6;
+    --color-diff-add-bg: #0f3d22;
+    --color-diff-del-bg: #5c1a17;
+    --color-diff-add: #8fd9a3;
+    --color-diff-del: #ffb4ab;
+    --color-on-diff-add: var(--color-text);
+    --color-on-diff-del: var(--color-text);
     --color-focus: #85d6c1;
     --color-outline: #89938f;
     --color-success: #8fd9a3;
@@ -115,10 +124,12 @@ html[data-platform="android"][data-theme="dark"] {
   --color-on-accent: #00382e;
   --color-danger: #ffb4ab;
   --color-on-danger: #690005;
-  --color-diff-add: #0f3d22;
-  --color-on-diff-add: #c4ecd0;
-  --color-diff-del: #5c1a17;
-  --color-on-diff-del: #ffdad6;
+  --color-diff-add-bg: #0f3d22;
+  --color-diff-del-bg: #5c1a17;
+  --color-diff-add: #8fd9a3;
+  --color-diff-del: #ffb4ab;
+  --color-on-diff-add: var(--color-text);
+  --color-on-diff-del: var(--color-text);
   --color-focus: #85d6c1;
   --color-outline: #89938f;
   --color-success: #8fd9a3;
@@ -135,6 +146,8 @@ html[data-platform="android"][data-theme="light"] {
   html[data-platform="android"] {
     --color-text-muted: var(--color-text);
     --color-outline: var(--color-text);
+    --color-diff-add: var(--color-text);
+    --color-diff-del: var(--color-text);
   }
 }
 
@@ -155,10 +168,13 @@ html[data-platform="android"][data-theme="light"] {
     --color-on-accent: Canvas;
     --color-danger: CanvasText;
     --color-on-danger: Canvas;
-    --color-diff-add: Canvas;
+    --color-diff-add-bg: Canvas;
+    --color-diff-del-bg: Canvas;
+    --color-diff-add: CanvasText;
+    --color-diff-del: CanvasText;
     --color-on-diff-add: CanvasText;
-    --color-diff-del: Canvas;
     --color-on-diff-del: CanvasText;
+    --color-focus-halo: transparent;
     --color-focus: Highlight;
     --color-outline: CanvasText;
     --color-selected: Highlight;
