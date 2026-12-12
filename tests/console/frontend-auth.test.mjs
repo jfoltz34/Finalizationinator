@@ -101,3 +101,11 @@ describe('F4: describeError', () => {
     expect(describeError(new ApiError(403, 'forbidden_role'))).toBe("You're not allowed to do this.");
   });
 });
+
+describe('Sloane D7-3: ?code= is dropped after ANY exchange outcome', () => {
+  test('a failed exchange still replaces the URL, keeping the mode', async () => {
+    const f = await load({ exchangeCodeForSession: async () => ({ data: {}, error: { status: 400 } }) });
+    await f.consumeLink();
+    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/auth/?mode=callback');
+  });
+});

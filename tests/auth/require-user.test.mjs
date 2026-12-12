@@ -264,41 +264,56 @@ it("does not need crypto.randomUUID ids to be anything special", () => {
   expect(crypto.randomUUID()).toMatch(/^[0-9a-f-]{36}$/);
 });
 
-describe("D25: server-side 401 reason (expired vs forged) for the authfail limit", () => {
+describe("D25 / SEC-RL-01: server-side 401 reason; expiry is decided before any network call", () => {
   const reasonOf = async (p) => { try { await p; } catch (e) { expect(e.status).toBe(401); return e.reason; } throw new Error("expected 401"); };
+  const network = () => requestsTo(mock, "/auth/v1/").length + requestsTo(mock, "/rest/v1/").length;
 
-  it("a genuine but expired token -> reason 'expired'", async () => {
+  it.each(["auto", "jwks", "getuser"])("mode %s: an expired token -> reason 'expired' with ZERO JWKS/getUser requests", async (mode) => {
+    vi.stubEnv("SUPABASE_JWT_VERIFY", mode);
     expect(await reasonOf(requireUser(req(mock.mint({ kind: "expired", user: "admin", aal: "aal2" }))))).toBe("expired");
+    expect(await reasonOf(requireUser(req(mock.mint({ kind: "expired", user: "user" })), { forceGetUser: true }))).toBe("expired");
+    expect(network()).toBe(0);
+  });
+
+  it("a FORGED expired token is also 'expired' and also costs no network call (why skipping it is safe)", async () => {
+    const attacker = createKeys(mock.keys.kid);
+    const t = signJwt(buildClaims({ issuer: mock.issuer, user: "admin", aal: "aal2", ttl: -600 }), { keys: attacker });
+    expect(await reasonOf(requireUser(req(t)))).toBe("expired");
+    const unknownKid = signJwt(buildClaims({ issuer: mock.issuer, user: "admin", aal: "aal2", ttl: -600 }), { keys: createKeys("nope") });
+    expect(await reasonOf(requireUser(req(unknownKid)))).toBe("expired");
+    expect(network()).toBe(0);
+  });
+
+  it("exp within the 30 s skew is not expired (goes on to verification)", async () => {
     const now = Math.floor(Date.now() / 1000);
-    expect(await reasonOf(requireUser(req(signCustom(mock, { iat: now - 7200, exp: now - 3600 }))))).toBe("expired");
+    await requireUser(req(signCustom(mock, { exp: now - 10 })));
+    expect(requestsTo(mock, "/auth/v1/.well-known/jwks.json")).toHaveLength(1);
   });
 
-  it("no Authorization header -> reason 'missing'", async () => {
+  it("no Authorization header -> reason 'missing', no network", async () => {
     expect(await reasonOf(requireUser(req(null)))).toBe("missing");
+    expect(network()).toBe(0);
   });
 
-  it.each(["none", "hs256", "tampered", "unknown-kid", "wrong-iss", "wrong-aud"])("forged or wrong token (%s) -> reason 'invalid'", async (kind) => {
+  it("a token without a numeric exp -> 'invalid', no network", async () => {
+    expect(await reasonOf(requireUser(req(signCustom(mock, { exp: undefined }))))).toBe("invalid");
+    expect(await reasonOf(requireUser(req(signCustom(mock, { exp: "9999999999" }))))).toBe("invalid");
+    expect(network()).toBe(0);
+  });
+
+  it.each(["none", "hs256", "tampered", "unknown-kid", "wrong-iss", "wrong-aud"])("unexpired forged or wrong token (%s) -> 'invalid'", async (kind) => {
     // user "user": the mock's "tampered" kind rewrites sub/aal to the admin's, a no-op for an admin token
     expect(await reasonOf(requireUser(req(mock.mint({ kind, user: "user", aal: "aal1" }))))).toBe("invalid");
   });
 
-  it("an EXPIRED token signed by an attacker key (same kid) is 'invalid', not 'expired': the signature is checked first", async () => {
-    const attacker = createKeys(mock.keys.kid);
-    const t = signJwt(buildClaims({ issuer: mock.issuer, user: "admin", aal: "aal2", ttl: -600 }), { keys: attacker });
-    expect(await reasonOf(requireUser(req(t)))).toBe("invalid");
-  });
-
-  it("expired AND wrong iss -> 'invalid'; malformed header, garbage, 9 KB -> 'invalid'", async () => {
-    const now = Math.floor(Date.now() / 1000);
-    expect(await reasonOf(requireUser(req(signCustom(mock, { iss: "https://evil.example/auth/v1", exp: now - 600 }))))).toBe("invalid");
+  it("malformed header, garbage, 9 KB -> 'invalid'; getUser refusal of a live token -> 'invalid'", async () => {
     expect(await reasonOf(requireUser(req(null, { headers: { authorization: "Basic abc" } })))).toBe("invalid");
     expect(await reasonOf(requireUser(req("not a jwt")))).toBe("invalid");
     expect(await reasonOf(requireUser(req(signCustom(mock, { pad: "x".repeat(9000) }))))).toBe("invalid");
-  });
-
-  it("getuser mode: Supabase's 401 cannot be told apart, so it counts as 'invalid' (conservative)", async () => {
     vi.stubEnv("SUPABASE_JWT_VERIFY", "getuser");
-    expect(await reasonOf(requireUser(req(mock.mint({ kind: "expired", user: "user" }))))).toBe("invalid");
+    const t = mock.mint({ user: "user" });
+    mock.state.sessions.clear();
+    expect(await reasonOf(requireUser(req(t)))).toBe("invalid");
   });
 
   it("the reason never reaches the response body or headers", async () => {

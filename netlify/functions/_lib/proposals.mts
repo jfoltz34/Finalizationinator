@@ -23,12 +23,21 @@ export interface Proposal {
   repo: string; branch: "main"; baseCommit: string;
   message: string; rationale: string;
   changes: Change[]; diff: DiffEntry[];
+  /** D27: some file's diff was cut at 200 KB, so the human cannot see all of it; Approve refuses (422 diff_truncated). */
+  truncated?: boolean;
   redFlags: string[]; executable: boolean; contentHash: string;
   status: ProposalStatus; approvingUntil: string | null;
   createdAt: string; expiresAt: string;
   createdBy: Who;
   approvedBy: Stamp | null; rejectedBy: Stamp | null; rejectReason: string | null;
   commitSha: string | null; staleAt: string | null; failure: string | null;
+}
+
+/** D27 (fail closed): true if any diff entry is truncated, the stored flag is set, or a change has no diff entry. */
+export function isDiffTruncated(p: Pick<Proposal, "changes" | "diff" | "truncated">): boolean {
+  if (p.truncated === true) return true;
+  const byPath = new Map((p.diff ?? []).map((d) => [d.path, d]));
+  return p.changes.some((c) => { const d = byPath.get(c.path); return !d || d.truncated === true; });
 }
 
 // ULID (https://github.com/ulid/spec): 48-bit ms time + 80 random bits, Crockford base32.
@@ -102,11 +111,20 @@ async function acquireLock(store: ReturnType<typeof stateStore>, k: string, ttlM
   return take.modified ? owner : null;
 }
 
-/** Releases only our own lock (Blobs has no conditional delete [verify], so re-check the owner first; the TTL covers the gap). */
+/**
+ * Releases only our own lock (Q-5). @netlify/blobs 11.1.13 has no conditional delete (`delete(key)` takes no
+ * options), so instead of deleting we overwrite our own value, conditionally on the etag we just read, with an
+ * already-expired one. If another holder took the lock over between our read and write, the etag differs and our
+ * write is refused, so we can never free someone else's lock. acquireLock treats the expired value as free.
+ * Accepted: the lease guard (approvingUntil + the strong re-read under the lock) and the stale rule prevent a double
+ * commit even if a lock is lost; the TTL frees a lock whose release failed.
+ */
 async function releaseLock(store: ReturnType<typeof stateStore>, k: string, owner: string): Promise<void> {
   try {
-    const cur = await store.get(k, { type: "json" }) as { owner?: string } | null;
-    if (cur?.owner === owner) await store.delete(k);
+    const cur = await store.getWithMetadata(k, { type: "json" });
+    const data = cur?.data as { owner?: string } | null | undefined;
+    if (!cur || data?.owner !== owner || !cur.etag) return;
+    await store.setJSON(k, { until: new Date(0).toISOString(), owner: null }, { onlyIfMatch: cur.etag });
   } catch { /* the TTL frees it */ }
 }
 

@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Step-by-step guide - Supplement Export QA</title>
     <meta name="description" content="From a new Supabase project to your first approved change, and how to roll back." />
-    <meta name="theme-color" content="#0b5394" />
+    <meta name="theme-color" content="#f5fbf7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1513" media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png" />
     <script type="module" src="/src/pages/guide/guide.js"></script>
@@ -27,13 +28,13 @@
             <li><strong>Multi-Factor:</strong> TOTP enabled.</li>
             <li><strong>Email Templates:</strong> keep the defaults for Confirm signup and Reset password; do not add user data to them.</li>
             <li><strong>SMTP:</strong> set up custom SMTP before real users arrive; the built-in email service is very limited.</li>
-            <li><strong>Settings, JWT Keys:</strong> switch to the new asymmetric (ES256) signing key. With the old shared secret every API call is rejected with 401.</li>
+            <li><strong>Settings, JWT Keys:</strong> switch to the new asymmetric (ES256) signing key. With the old shared secret every API call is rejected with 401. After switching, wait at least 1 hour 15 minutes, then revoke the legacy secret. Check that the header of a fresh access token says <code>"alg": "ES256"</code>.</li>
             <li><strong>Settings, API Keys:</strong> copy the project URL and the <em>publishable</em> key for step 4.</li>
           </ul>
         </li>
         <li>
           <h2>Run the migration in the SQL editor</h2>
-          <p>Open <strong>SQL Editor</strong>, paste the whole of <code>supabase/migrations/20261212000000_profiles.sql</code> from the repository, and run it. It creates the <code>profiles</code> table (role <code>user</code> or <code>super_admin</code>), switches row-level security on, and adds a trigger that gives every new account the role <code>user</code>. If people signed up before this step, run the backfill line in docs/11 section 7.1.</p>
+          <p>Open <strong>SQL Editor</strong>, paste the whole of <code>supabase/migrations/20261212000000_profiles.sql</code> from the repository, and run it. It creates the <code>profiles</code> table (role <code>user</code> or <code>super_admin</code>), switches row-level security on, and adds a trigger that gives every new account the role <code>user</code>.  The migration also gives every existing user a profile row, so nothing more is needed for people who signed up earlier.</p>
         </li>
         <li>
           <h2>Turn on Google sign-in</h2>
@@ -46,13 +47,13 @@
             <li>Builds scope: <code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.</li>
             <li>Functions scope: <code>SUPABASE_URL</code>, <code>SUPABASE_PUBLISHABLE_KEY</code>, the Anthropic API key (set a spend limit in the Claude console), <code>GITHUB_REPO</code> and the GitHub token. The exact variable names are in docs/04 section 5 and <code>.env.example</code>.</li>
             <li>The GitHub token is a fine-grained token: Contents read and write on this repository only, expiring in 90 days or less, set for the production context only.</li>
-            <li>Functions scope, also: <code>SITE_URL</code> (your site's primary address, the one people use to sign in) and <code>FUNCTION_TIME_LIMIT_MS</code> (start with 9000; see docs/04 section 8). Use the primary address only: sign-in and Approve from any other address are refused.</li>
+            <li>Functions scope, also: <code>SITE_URL</code> (your site's primary address, the one people use to sign in) and <code>FUNCTION_TIME_LIMIT_MS</code> (leave it unset, which means 26000, until the Free-plan limit has been read; see docs/04 section 9.2). Use the primary address only: sign-in and Approve from any other address are refused.</li>
             <li>Also in Netlify: switch Deploy Previews and branch deploys <strong>off</strong>.</li>
           </ul>
         </li>
         <li>
           <h2>Deploy</h2>
-          <p>Trigger a deploy of <code>main</code>. Then check that the page headers include a <code>connect-src</code> that allows your Supabase project, and that there is exactly one <code>Strict-Transport-Security</code> header. If the first build fails the secrets scan, see docs/04 section 5 [verify].</p>
+          <p>Trigger a deploy of <code>main</code>. Then check that the page headers include a <code>connect-src</code> that allows your Supabase project, and that there is exactly one <code>Strict-Transport-Security</code> header. If the first build fails the secrets scan, see docs/04 section 5.</p>
         </li>
         <li>
           <h2>Create your account</h2>
@@ -64,9 +65,9 @@
         </li>
         <li>
           <h2>Promote the first super_admin (owner only)</h2>
-          <p>Only after the previous step is done. Only the owner can do this, in the Supabase SQL editor, using your user id from <strong>Authentication, Users</strong>:</p>
+          <p>Only after the previous step is done, and only once the person's authenticator factor is verified: in the SQL editor, <code>select factor_type, status from auth.mfa_factors where user_id = '&lt;your-user-id&gt;';</code> must show a <code>totp</code> row with status <code>verified</code> (docs/11 section 6, step 4). Only the owner can do this, in the Supabase SQL editor, using your user id from <strong>Authentication, Users</strong>:</p>
           <p><code>update public.profiles set role = 'super_admin' where id = '&lt;your-user-id&gt;' returning id, role;</code></p>
-          <p>It must return exactly one row. Write the change in the assignment log (docs/11 section 6).</p>
+          <p>It must return exactly one row. Zero rows means a wrong user id or a failed signup trigger: check <strong>Authentication, Users</strong>. Write the change in the assignment log (docs/11 section 6).</p>
         </li>
         <li>
           <h2>Chat with an agent</h2>

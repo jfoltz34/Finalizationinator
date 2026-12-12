@@ -5,7 +5,7 @@ import type { Config, Context } from "@netlify/functions";
 import { HttpError } from "./_lib/auth.mts";
 import { consoleGate, errorResponse, json, requestIdOf } from "./_lib/http.mts";
 import { checkPath, isExecutablePath } from "./_lib/allowlist.mts";
-import { loadProposal, PRP_ID_RE, type Proposal } from "./_lib/proposals.mts";
+import { isDiffTruncated, loadProposal, PRP_ID_RE, type Proposal } from "./_lib/proposals.mts";
 import { commitUrl } from "./_lib/github.mts";
 
 const ROUTE = "/api/proposals/:id";
@@ -18,6 +18,7 @@ export function proposalView(p: Proposal) {
     createdAt: p.createdAt, expiresAt: p.expiresAt, createdBy: p.createdBy,
     executable: p.changes.some((c) => isExecutablePath(c.path)),
     stepUpRequired: true,
+    truncated: isDiffTruncated(p), // D27: true → Approve answers 422 diff_truncated; the UI disables Approve
     redFlags: p.redFlags,
     files: p.changes.map((c) => {
       const d = diffs.get(c.path);

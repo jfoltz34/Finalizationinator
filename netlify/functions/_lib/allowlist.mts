@@ -15,8 +15,9 @@ export const DENY: readonly string[] = Object.freeze([
   "supabase/**",
   "netlify/functions/_generated/**",
   "vite.config.*",
-  "src/app/supabase.js", "src/app/api.js",
+  "src/app/**", // Q-1: shared runtime loaded on /auth/ and /agents/ (covers supabase.js and api.js)
   "src/pages/auth/**",
+  "src/pages/home/**", // Q-1: home.js forwards the auth callback
   "src/pages/agents/**",
   "src/pwa/**",
   "tests/auth/**", "tests/console/**", "tests/security/**",
@@ -33,6 +34,17 @@ export const LIMITS = Object.freeze({ maxFiles: 10, maxFileBytes: 204800, maxTot
 export const MODE = "100644"; // regular file; never 120000 symlink, 160000 submodule, 100755 exec (SEC-PATH-03)
 
 const SAFE_CHARS = /^[A-Za-z0-9._/-]+$/;
+
+/** SEC-AI-03 commit-message rule (decision D24, approved by security-expert). One line, 1..100 chars, no control or
+ *  line/paragraph separators, not blank, and not shaped like one of the trailers the server adds or git honours.
+ *  Conventional messages ("docs: x", "rules(jp): x") are fine. Checked at propose time AND on the stored record at
+ *  approve time (Q-4). */
+export const MESSAGE_CTRL = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/;
+export const TRAILER_FORM = /^\s*(agent|proposal|approved-by|reviewed-by|acked-by|tested-by|signed-off-by|co-authored-by)\s*:/i;
+export function checkMessage(message: unknown): boolean {
+  return typeof message === "string" && message.length >= 1 && message.length <= 100 && message.trim() !== ""
+    && !MESSAGE_CTRL.test(message) && !TRAILER_FORM.test(message);
+}
 
 /** Minimal glob: "**" = any number of segments (incl. zero), "*" = within one segment. Case-insensitive. */
 export function globToRegExp(glob: string): RegExp {
@@ -93,8 +105,14 @@ export function checkReadPath(input: unknown): PathResult {
 }
 
 /** SEC-PATH-07: src/** or public/** with an extension that runs (or configures) code in the browser. */
+/** Q-3: everything under src/** and public/** counts as executable (needs the stricter red-flag scan and the
+ *  "executable" label in the UI) except plain text (.md, .txt, .csv) and data JSON under src/data/**. Fail closed:
+ *  an unknown extension there is executable. */
 export function isExecutablePath(p: string): boolean {
-  return /^(src|public)\//i.test(p) && /\.(js|mjs|ts|html|css|svg|webmanifest|json)$/i.test(p);
+  if (!/^(src|public)\//i.test(p)) return false;
+  if (/\.(md|txt|csv)$/i.test(p)) return false;
+  if (/^src\/data\/.+\.json$/i.test(p)) return false;
+  return true;
 }
 
 const isUtf8Text = (buf: Buffer) => {

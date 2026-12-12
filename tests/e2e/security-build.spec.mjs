@@ -78,3 +78,12 @@ test("scan-dist fails on a planted secret and on a doubled CSP, and passes on a 
   const doubled = run();
   expect(doubled.status).not.toBe(0);
 });
+
+test("the e2e build never talks to, or embeds, the live Supabase project", async ({ page }) => {
+  const hosts = new Set(); const bodies = [];
+  page.on("request", (r) => hosts.add(new URL(r.url()).host));
+  page.on("response", async (r) => { if (/\.(js|html|css)$|\/$/.test(new URL(r.url()).pathname)) bodies.push(await r.text().catch(() => "")); });
+  for (const path of ROUTES) { await page.goto(path); await page.waitForLoadState("networkidle"); }
+  expect([...hosts].filter((h) => /supabase\.co$/i.test(h))).toEqual([]);
+  expect(bodies.join("\n")).not.toMatch(/supabase\.co/i);
+});

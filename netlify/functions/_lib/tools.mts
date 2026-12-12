@@ -7,10 +7,10 @@
 //   The server sets every fact (SEC-AI-04); nothing from the model reaches GitHub until a human approves.
 // The tool list is constant (no per-user variation), so it stays inside the cached prompt prefix.
 // Errors go back to the model as {"ok":false,"errors":[codes]}; detailed reasons go only to the server log.
-import { checkProposal, checkReadPath, contentHash, isExecutablePath, MODE, redFlags } from "./allowlist.mts";
+import { checkMessage, checkProposal, checkReadPath, contentHash, isExecutablePath, MODE, redFlags } from "./allowlist.mts";
 import { unifiedDiff } from "./diff.mts";
 import { getFile, getHead, githubConfig, GitHubError } from "./github.mts";
-import { newProposalId, PROPOSAL_TTL_MS, saveNewProposal, type Change, type Proposal } from "./proposals.mts";
+import { isDiffTruncated, newProposalId, PROPOSAL_TTL_MS, saveNewProposal, type Change, type Proposal } from "./proposals.mts";
 import { tryAudit } from "./audit.mts";
 import { HttpError } from "./auth.mts";
 
@@ -126,8 +126,6 @@ async function readRepoFile(input: unknown, ctx: ToolContext): Promise<ToolOutco
   }
 }
 
-const MESSAGE_CTRL = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/;
-const TRAILER_FORM = /^[A-Za-z-]+:\s/;
 
 /** SEC-AI-03 shape check. Returns the clean input or error codes. Unknown fields are rejected (docs/07 wins over "dropped"). */
 export function validateProposeInput(input: unknown):
@@ -148,7 +146,7 @@ export function validateProposeInput(input: unknown):
       if (typeof (f as { path?: unknown }).path !== "string") errors.push("invalid_path");
     }
   }
-  if (typeof message !== "string" || message.length < 1 || message.length > 100 || MESSAGE_CTRL.test(message) || TRAILER_FORM.test(message) || message.trim() === "") errors.push("invalid_message");
+  if (!checkMessage(message)) errors.push("invalid_message");
   if (typeof rationale !== "string" || rationale.trim().length < 1 || rationale.length > 4000) errors.push("invalid_rationale");
   if (errors.length) return { ok: false, errors: [...new Set(errors)] };
   return { ok: true, files: (files as { path: string; content: string }[]).map((f) => ({ path: f.path, content: f.content })), message: message as string, rationale: rationale as string };
@@ -197,6 +195,7 @@ async function proposeChanges(input: unknown, ctx: ToolContext): Promise<ToolOut
     repo: cfg.repo, branch: "main", baseCommit,
     message: v.message, rationale: v.rationale,
     changes, diff,
+    truncated: diff.some((d) => d.truncated),
     redFlags: redFlags(changes), executable: changes.some((c) => isExecutablePath(c.path)),
     contentHash: contentHash(changes),
     status: "pending", approvingUntil: null,
@@ -207,11 +206,15 @@ async function proposeChanges(input: unknown, ctx: ToolContext): Promise<ToolOut
   await saveNewProposal(p);
   await tryAudit({
     type: "proposal_created", requestId: ctx.requestId, route: ctx.route ?? null, actor: ctx.actor,
-    data: { proposalId: p.id, jobId: p.jobId, source: p.source, agent: p.agent, paths: changes.map((c) => c.path), contentHash: p.contentHash, redFlags: p.redFlags, executable: p.executable, files: changes.length },
+    data: { proposalId: p.id, jobId: p.jobId, source: p.source, agent: p.agent, paths: changes.map((c) => c.path), contentHash: p.contentHash, redFlags: p.redFlags, executable: p.executable, files: changes.length, truncated: p.truncated === true },
   });
+  // D27: tell the model at once, so it can split the change; Approve will refuse a truncated diff.
+  const truncated = isDiffTruncated(p);
   return {
     ok: true,
-    content: JSON.stringify({ ok: true, proposalId: p.id }),
+    content: JSON.stringify(truncated
+      ? { ok: true, proposalId: p.id, truncated: true, note: "The diff is over 200 KB and was cut, so this proposal cannot be approved. Propose smaller changes instead." }
+      : { ok: true, proposalId: p.id }),
     summary: `${changes.length} file${changes.length === 1 ? "" : "s"}`,
     proposal: { proposalId: p.id, files: changes.length, message: p.message },
   };

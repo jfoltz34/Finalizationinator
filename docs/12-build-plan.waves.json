@@ -530,5 +530,109 @@
     "W5 fix: findings from D1-D8 go back to their authors (resumed, not re-dispatched), in parallel where files are disjoint",
     "W6 re-verify (parallel): qa-engineer re-runs the D1 suite; security-expert re-reviews fixed findings; both must PASS; W5-W6 repeat at most twice, then escalate to the lead",
     "W7 release: report to the lead, commit with attribution trailers, git push origin HEAD:main (fast-forward)"
-  ]
+  ],
+  "as_run": {
+    "recorded": "2026-12-12 by software-architect (E1). Final ledger from the orchestrator in W7. Human-readable version: docs/12-build-plan.md section 8.",
+    "waves": [
+      {
+        "id": "A",
+        "tasks": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7",
+          "A8"
+        ],
+        "note": "one parallel dispatch; A8 fix; A4 follow-up"
+      },
+      {
+        "id": "B",
+        "tasks": [
+          "B1",
+          "B2",
+          "B3",
+          "B4",
+          "B5",
+          "B6",
+          "R1",
+          "R2",
+          "N1",
+          "K1"
+        ],
+        "note": "parallel; docs/13 v2 mid-wave"
+      },
+      {
+        "id": "C",
+        "tasks": [
+          "C1",
+          "C2",
+          "C3",
+          "C4",
+          "C5",
+          "R3",
+          "R4",
+          "R5"
+        ],
+        "note": "C5 started when B4 finished"
+      },
+      {
+        "id": "D",
+        "tasks": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8"
+        ],
+        "note": "read-only peer reviews in parallel; D3, D4, D8 early"
+      },
+      {
+        "id": "W5",
+        "tasks": [
+          "fixes",
+          "E1"
+        ],
+        "note": "authors fix in parallel"
+      }
+    ],
+    "unplanned_files": [
+      "netlify/functions/_lib/config.mts",
+      "netlify/functions/health.mts",
+      "scripts/scan-dist.mjs",
+      "scripts/scan-dist.test.mjs",
+      "scripts/start-test.mjs"
+    ],
+    "planned_not_built": {
+      "src/main.js": "src/app/* and src/pages/*",
+      "src/supabase.js": "src/app/supabase.js",
+      "src/style.css": "src/styles/"
+    },
+    "decisions_added": [
+      "D16",
+      "D17",
+      "D18",
+      "D19",
+      "D20",
+      "D21",
+      "D22",
+      "D23",
+      "D24",
+      "D25",
+      "D26",
+      "D27"
+    ],
+    "deferred": [
+      "audit-list pagination and retention (D5 finding 3)",
+      "Material 3 bottom navigation (design D-002)",
+      "Supabase live checks V1-V8",
+      "real Free-plan sync limit for FUNCTION_TIME_LIMIT_MS",
+      "function bundle size with agents.json [verify]"
+    ]
+  }
 }

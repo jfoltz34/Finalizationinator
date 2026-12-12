@@ -17,9 +17,9 @@ These docs are context for the expert agents that will build and run the app. Co
 | 09 | GitHub REST: committing approved changes with a fine-grained PAT | [09-github-commits.md](09-github-commits.md) |
 | 10 | Testing and accessibility (WCAG 2.2 AA) | [10-testing-and-accessibility.md](10-testing-and-accessibility.md) |
 | 11 | Supabase Auth design: sign-in flows and redirect URLs, the `profiles` migration, `requireUser`/`requireRole`, super_admin assignment runbook and log, MFA enrolment, owner dashboard checklist | [11-supabase-auth.md](11-supabase-auth.md) |
-| 12 | Build plan: waves, owners, hand-off map, review pairs, lead decisions | [12-build-plan.md](12-build-plan.md) |
+| 12 | Build plan and **as-run record**: waves, owners, hand-off map, review pairs, plan-vs-built deltas, lead decisions, deferred items | [12-build-plan.md](12-build-plan.md) |
 | 13 | **App contract (single source of truth):** page map, every `/api/*` route with auth level and JSON shapes, error codes, chat SSE events, stored records, `_lib/auth.mts` interface, `resources.json` schema, env vars | [13-app-contract.md](13-app-contract.md) |
-| — | Decisions (ADR log): straight-to-main approvals, Netlify Free plan, fine-grained PAT, Supabase Auth, roles/RLS/MFA, publishable key only, lead decisions D1–D15 | [decisions.md](decisions.md) |
+| — | Decisions (ADR log): straight-to-main approvals, Netlify Free plan, fine-grained PAT, Supabase Auth, roles/RLS/MFA, publishable key only, lead decisions D1–D27 | [decisions.md](decisions.md) |
 | — | Agent brains: model, name, personality and knowledge folder for each agent | [agent-brains.md](agent-brains.md) |
 | — | Expert roster: the agent team, one-line jobs, shared skills | [expert-roster.md](expert-roster.md) |
 

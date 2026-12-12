@@ -15,7 +15,7 @@ Notes from official documentation, plus worked examples that were run. Read all 
 |---------|---------------|--------|
 | [01-json-schema-rule-pack-proposal](examples/01-json-schema-rule-pack-proposal/) | Rule-pack and proposal schemas; standalone validators | 9/9 pass |
 | [02-adr-with-consequences](examples/02-adr-with-consequences/) | Draft ADR-004 and an ADR-log fitness function | 2/2 pass; real log OK |
-| [03-step-endpoint-contract](examples/03-step-endpoint-contract/) | Full contract for the job step endpoint | 9/9 pass |
+| [03-step-endpoint-contract](examples/03-step-endpoint-contract/) | Full contract for the job step endpoint (lock, then re-load and re-check; owner-only lock release) | 11/11 pass (2026-12-12) |
 
 ## Gaps
 - docs.netlify.com was unreachable. The `@netlify/blobs` GitHub README only points to the docs site. Blobs facts come from the published package (see netlify-engineer's knowledge) **[verify]**.

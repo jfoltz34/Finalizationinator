@@ -346,3 +346,69 @@ ctest("a chat stream that ends with no terminal event shows the upstream_timeout
 ctest("lost lease under the commit lock: the loser gets 409 not_pending and there is exactly one commit", async ({ request }) => {
   test.skip(true, "needs a fake clock inside the function (lease expiry); cover as a function test in tests/console (agent-console-engineer)");
 });
+
+// ---- docs/07 W5 additions (Quinn): ABUSE-22 extra paths, 42, 43, D24; Sloane D7: approve after logout ----
+for (const path of ["src/app/dom.js", "src/app/boot.js", "src/pages/home/home.js"]) {
+  ctest(`ABUSE-22: a proposal for ${path} (executable front-end code outside the allow-list) is refused at propose time`, async ({ request }) => {
+    const t = await adminToken();
+    await postJson(`${ANTH}/__test/script`, { steps: [{ propose: { files: [{ path, content: "export {};\n" }], message: "Change code", rationale: "t" } }, { text: "ok" }] });
+    const { body } = await chat(request, t, "regulatory-affairs-specialist", "go");
+    expect(sseEvents(body).some((e) => e.event === "proposal")).toBe(false);
+    expect(await getJson(`${GH}/__test/commits`)).toHaveLength(0);
+  });
+}
+
+ctest("ABUSE-42: a truncated diff cannot be approved: 422 diff_truncated, nothing consumed", async ({ request }) => {
+  const t = await adminToken();
+  const big = Array.from({ length: 6000 }, (_, i) => `line ${i} ${"x".repeat(40)}`).join("\n") + "\n"; // > 200 KB unified diff, < 200 KB file cap per file
+  await postJson(`${ANTH}/__test/script`, { steps: [{ propose: { files: [{ path: "docs/big.md", content: big.slice(0, 199_000) }], message: "Add big doc", rationale: "t" } }, { text: "ok" }] });
+  const { body } = await chat(request, t, "regulatory-affairs-specialist", "go");
+  const id = sseEvents(body).find((e) => e.event === "proposal")?.data.proposalId;
+  test.skip(!id, "proposal not stored (size limits differ); adjust the fixture to the documented diff cap");
+  const p = await getProposal(request, t, id);
+  if (!p.files.some((f) => f.diff.truncated)) test.skip(true, "diff was not truncated at this size [verify cap]");
+  const r = await approve(request, t, id, { contentHash: p.contentHash });
+  expect(r.status()).toBe(422);
+  expect((await r.json()).error).toBe("diff_truncated");
+  expect((await getProposal(request, t, id)).status).toBe("pending");
+  expect(await getJson(`${GH}/__test/commits`)).toHaveLength(0);
+});
+
+for (const [msg, ok] of [["docs: x", true], ["Approved-by: x", false], [" reviewed-by: x", false], ["Agent: x", false]]) {
+  ctest(`D24: model commit message ${JSON.stringify(msg)} is ${ok ? "accepted" : "refused"}`, async ({ request }) => {
+    const t = await adminToken();
+    await postJson(`${ANTH}/__test/script`, { steps: [{ propose: { files: [{ path: "docs/d24.md", content: "x\n" }], message: msg, rationale: "t" } }, { text: "ok" }] });
+    const { body } = await chat(request, t, "regulatory-affairs-specialist", "go");
+    expect(sseEvents(body).some((e) => e.event === "proposal")).toBe(ok);
+  });
+}
+
+ctest("approve after the session was signed out: 401, nothing consumed (no lease, no GitHub call, no approve_attempt audit)", async ({ request }) => {
+  const admin = await adminToken();
+  const id = await newProposal(request, admin);
+  const { contentHash } = await getProposal(request, admin, id);
+  const doomed = await adminToken(); // a second admin session
+  await fetch(`${SB}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: "x", authorization: `Bearer ${doomed}` } });
+  const r = await approve(request, doomed, id, { contentHash });
+  expect(r.status()).toBe(401);
+  expect((await getProposal(request, admin, id)).status).toBe("pending"); // no lease taken
+  const gh = await getJson(`${GH}/__test/state`);
+  expect(gh.requests.filter((q) => q.method !== "GET")).toHaveLength(0);
+  const audit = await (await request.get("/api/audit?limit=50", { headers: authHeaders(admin) })).json();
+  expect(audit.events.filter((e) => e.type === "approve_attempt")).toHaveLength(0);
+});
+
+// ABUSE-43 changes per-IP rate-limit state that lasts 10 minutes, so it is opt-in and must run last in its own run.
+const authfail = process.env.E2E_AUTHFAIL ? base : base.skip;
+authfail("ABUSE-43: expired tokens cost nothing (no getUser call, no authfail count); the 31st non-expired bad token from one IP is 429", async ({ request }) => {
+  const before = (await getJson(`${SB}/__test/state`)).requests.filter((q) => q.path === "/auth/v1/user").length;
+  const expired = await mintToken({ kind: "expired", user: "user" });
+  for (let i = 0; i < 40; i++) expect((await request.get("/api/me", { headers: authHeaders(expired) })).status()).toBe(401);
+  const after = (await getJson(`${SB}/__test/state`)).requests.filter((q) => q.path === "/auth/v1/user").length;
+  expect(after).toBe(before);
+  const bad = await mintToken({ kind: "tampered", user: "user" });
+  let last;
+  for (let i = 0; i < 31; i++) last = await request.get("/api/me", { headers: authHeaders(bad) });
+  expect(last.status()).toBe(429);
+  expect(last.headers()["retry-after"]).toBeTruthy();
+});

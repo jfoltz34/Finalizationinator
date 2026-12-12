@@ -24,7 +24,7 @@ const STATUS_TEXT = {
   pending: 'Waiting for review', approving: 'Being approved', committed: 'Committed',
   rejected: 'Rejected', stale: 'Stale: main changed', failed: 'Failed',
 };
-export const TOO_LARGE = 'This change is too large to review here, so it cannot be approved in the Console.';
+export const TOO_LARGE = 'This change is too large to show in full, so it can\'t be approved here. Ask the agent to split it.';
 const isTruncated = (p) => Boolean(p.truncated) || p.files.some((f) => f.diff?.truncated);
 const local = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso ?? '') : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
 const PRP = /^prp_[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -175,7 +175,7 @@ export async function renderProposal(root, id, { backHref, navigate }) {
     p.files.map(fileSection),
     p.status === 'pending'
       ? h('div', { class: 'actions actions--sticky' },
-        tooLarge ? h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, TOO_LARGE))
+        tooLarge ? [h('button', { type: 'button', class: 'btn', disabled: true }, 'Approve'), h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, TOO_LARGE))]
           : allAllowed ? approveBtn : h('p', { class: 'msg msg--error' }, 'A path is not allowed, so this cannot be approved.'), rejectBtn)
       : null,
     commit ? h('p', { class: 'msg msg--ok', role: 'status' }, h('span', { class: 'msg__icon', 'aria-hidden': 'true' }, '✓'),

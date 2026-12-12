@@ -1,6 +1,6 @@
 # 12 — Build plan: Supabase Auth + full app build (2026-12-12)
 
-**What this is:** the record of how the expert team builds the Supabase-protected app. It lists the waves, the owner of each task, what each task may write, who reviews it, and the lead's decisions. The machine-readable plan is [12-build-plan.waves.json](12-build-plan.waves.json); the conflict checker runs on that file.
+**What this is:** the plan for how the expert team builds the Supabase-protected app, and (§8) the record of how it actually ran. It lists the waves, the owner of each task, what each task may write, who reviews it, and the lead's decisions. The machine-readable plan is [12-build-plan.waves.json](12-build-plan.waves.json); the conflict checker runs on that file.
 
 **Goal:** build the Supabase-protected Supplement Export QA PWA with:
 - the Agent Console: chat per agent with its own prompt, knowledge and model; proposals shown as a server-side diff; Approve makes one atomic commit to `main`;
@@ -11,7 +11,7 @@
 
 The auth design work (the new `supabase-auth-engineer` agent, ADR-004..006, docs 07, 11 and 13) is part of the same plan. The release pushes to `main`.
 
-**Binding:** [ADR-001..006](decisions.md), the lead decisions D1–D15 ([decisions.md](decisions.md)), the security spec [07](07-agent-console-security.md) and the app contract [13](13-app-contract.md). Planned by `orchestrator` (Rowan); recorded by `software-architect` (Arden, task B6).
+**Binding:** [ADR-001..006](decisions.md), the lead decisions D1–D27 ([decisions.md](decisions.md)), the security spec [07](07-agent-console-security.md) and the app contract [13](13-app-contract.md). Planned by `orchestrator` (Rowan); recorded by `software-architect` (Arden, task B6).
 
 ## 1. Rules every task followed
 - Each task has **one owner** and an explicit **writes** list. Two tasks in the same wave never write the same file, and an expert writes only its own list. Anything else goes to the orchestrator as a `NEEDS` line (skill `handoff-protocol`).
@@ -160,13 +160,64 @@ The full table is in [decisions.md](decisions.md) ("Lead decisions"). Summary:
 | D13 | `GITHUB_REPO=jfoltz34/Finalizationinator`; tests use mocks only | Default |
 | D14 | The owner applies the migration and dashboard setup | Default |
 | D15 | Claude Console spend limit before adding the key | Default |
-| D16–D23 | Wave-2 decisions: HS256 refused and asymmetric keys required for go-live; global sign-out with local fallback; TOTP before promotion; exact redirect URLs; `FUNCTION_TIME_LIMIT_MS` default 26000; `SITE_URL` as the production origin; no model fallbacks; `anthropic-version` 2026-10-21 (full text in [decisions](decisions.md)) | Decided |
+| D16–D23 | Wave-2 and wave-3 decisions: HS256 refused and asymmetric keys required for go-live; global sign-out with local fallback; TOTP before promotion; exact redirect URLs; `FUNCTION_TIME_LIMIT_MS` default 26000; `SITE_URL` as the production origin; no model fallbacks; `anthropic-version` 2026-10-21 (full text in [decisions](decisions.md)) | Decided |
+| D24–D27 | Wave-4 review decisions: narrowed trailer check (D24); `authfail` counts only bad-token 401s, 30 per 10 min per IP (D25); jobs shared among super_admins (D26, accepted risk); a truncated diff cannot be approved, `422 diff_truncated` (D27) | Decided |
+
+**Name clash to keep in mind:** the wave-4 review **tasks** are also called D1–D8 (§2, Wave 4). In this file and the ledger, "D5 finding 1" means a review task's finding; "D25" in a decisions context means a lead decision.
 
 **Numbering map:** the orchestrator's plan §5 used D8–D11 for page HTML, `GITHUB_REPO`, setup and spend. docs/07 §11 used D8–D11 for step-up, content-only Approve, sign-up and leaked-password protection, and the lead answered with those numbers. To keep the lead's numbers, the plan's four are now **D12–D15**.
 
 ## 7. Open items carried into later waves
 - **[verify] amr refresh:** does a TOTP verify inside an existing `aal2` session refresh the `amr` timestamp that step-up needs? (B1)
-- **[verify] Netlify limits:** the sync limit and background functions on Free. Keep steps well under 10 s.
+- **[verify] Netlify limits:** the sync limit and background functions on Free. The code uses the `FUNCTION_TIME_LIMIT_MS` deadline model (D20, docs/13 §4.6); the owner sets the real number after the first deploy.
 - **[verify] Netlify env semantics:** `URL` and `DEPLOY_PRIME_URL` per context; `context.ip`; how secret scanning treats the inlined publishable key.
 - **[verify] Supabase Free plan:** project pausing and the email rate limit.
 - **Residual risk the lead must accept (docs/07 §11):** one human approves an agent's change straight to production (ADR-001).
+
+## 8. As run (E1, 2026-12-12)
+This section records what was actually built and how the waves actually ran. The orchestrator gives the final dispatch ledger in W7; until then the wave record below is the summary. Where §2–§5 and this section differ, **this section is what happened**.
+
+### 8.1 Waves as run
+| Wave | Tasks | How it ran |
+|---|---|---|
+| A (W1) | A1–A8 | All 8 in one parallel dispatch. A8 needed one fix by its author; A4 got a follow-up routed from A6 |
+| B (W2) | B1–B6, plus R1 and R2 reviews, follow-ups N1 (bundle scan), K1 (service worker fixes from R2) | In parallel. B6 resumed A2's agent; R1 resumed A3. docs/13 v2 landed mid-wave and was routed to B2, B3, C2, C5 |
+| C (W3) | C1–C5, plus reviews R3 (B1–B3), R4 (B3), R5 (B4) | C1 and C2 resumed B3 and B4. C5 started as soon as B4 finished, alongside the end of W2. C3 and C4 started after B1 |
+| D (W4) | D1–D8 peer reviews, read-only | D3, D4 and D8 started early (they depended only on C2); D2, D5, D6 and D7 then ran in parallel; D1 (qa) runs after C5 |
+| W5 | fixes by the original authors | In parallel where files didn't overlap: console fixes (Ezra), page fixes (Felix), docs/11 (Sloane), README (Nova), docs/07 (Quinn), resources (Piper), PWA (Kit), and this E1 record (Arden) |
+| W6, W7 | re-verify, release | Pending at the time of writing |
+
+Review verdicts in W4: D2 security PASS with fixes (2 medium); D4 Android UX PASS with fixes (2 blocking); D5 architecture PASS with fixes (2 medium); D6 deploy-ready on the repo side; D7 auth PASS with findings (1 medium); D8 regulatory PASS with fixes.
+
+### 8.2 Plan vs built (deltas)
+| # | Planned | Built | Why / status |
+|---|---|---|---|
+| 1 | B2 writes `_lib/auth.mts`, `me.mts`, migration | Also `netlify/functions/_lib/config.mts` (the single env reader, SEC-ENV-02) | Needed by SEC-ENV-02; was missing from B2's writes list |
+| 2 | — | `netlify/functions/health.mts` (A4), `scripts/scan-dist.mjs` + `scripts/scan-dist.test.mjs` (N1, bundle scan: the owner the plan lacked), `scripts/start-test.mjs` (local runner with forced test values) | Unplanned files, all reviewed in W4 |
+| 3 | B4 writes `src/main.js`, `src/supabase.js`, `src/style.css` | `src/app/*` (incl. `src/app/supabase.js`, `src/app/api.js`), `src/pages/<page>/*`, `src/styles/` | The multi-page layout in docs/13 §1 |
+| 4 | a separate job store | The job store lives in `_lib/proposals.mts`; no `_lib/jobs.mts` | Accepted (D5): one state module, 201 lines; split if it passes ~300 |
+| 5 | "keep each step well under 10 s" | Request-deadline model: `FUNCTION_TIME_LIMIT_MS` (default 26000, range 2000–900000) read in `_lib/http.mts`, 1500 ms margin | D20; docs/13 §4.6 updated |
+| 6 | Approve: PATCH 422 → retry once → `stale` | 422 with `main` unmoved → `502 upstream_error`, proposal back to `pending`; PATCH timeout → re-read, `committed` with `recovered: true` or `failed`. `githubConfig` is checked before the lease | Accepted (D5); docs/13 §4.9 and docs/07 SEC-APPR-09 updated |
+| 7 | 3 concurrent jobs globally | Active = `queued`/`running` and updated in the last hour | Accepted (D5); docs/13 §2.6 |
+| 8 | token cap per job | Counts input + cache-write + output tokens | Accepted (D5); docs/13 §6.1 |
+| 9 | decisions D1–D15 | D16–D27 added during the build | §6 |
+| 10 | docs/13 v2 | Amended after R1, B2, B1, D2 and D5: R1 fixes, §5 aligned with B2's code, `SITE_URL` origin, exact redirect URLs, D24, D25, D27 (`diff_truncated`), DENY adds `src/app/**` and `src/pages/home/**`, lock-then-re-check for steps | docs/13 change log |
+
+D5 findings and their routing (status after W5 is in the W7 ledger): (1) job step re-check under the lock, agent-console-engineer, medium; (2) Idempotency-Key after a 429; (3) audit list pagination and retention, deferred; (4) `modelIdFor` outside try in chat; (5) health without `X-Request-Id`, resolved in docs/13 §2.1; (6) PATCH-timeout re-read ignores the deadline; (7) docs/11 missing `SITE_URL`, supabase-auth-engineer, medium; (8) guide time-limit text, frontend-engineer; (9) README missing `supabase/**`, done by netlify-engineer in W5; (10) docs/13 updates, done in E1. The reference step example (`knowledge/software-architect/examples/03-step-endpoint-contract`) was fixed the same way as finding 1: 11/11 tests pass, and the two new tests fail on the old handler.
+
+### 8.3 Decisions made during the build
+D16–D27, full text in [decisions.md](decisions.md):
+- D16 HS256 refused; rotating to asymmetric signing keys is a go-live prerequisite.
+- D17 global sign-out with local fallback. D18 TOTP enrolment before promotion. D19 exact redirect URLs.
+- D20 `FUNCTION_TIME_LIMIT_MS` default 26000. D21 `SITE_URL` is the production origin.
+- D22 no Claude model fallbacks. D23 `anthropic-version` 2026-10-21.
+- D24 trailer check narrowed to known keys. D25 `authfail`: bad-token 401s only, 30 per 10 min per IP, expired tokens excluded.
+- D26 jobs shared among super_admins (accepted risk). D27 truncated diffs cannot be approved (`422 diff_truncated`).
+
+### 8.4 Deferred (not in this release)
+- Audit-list pagination and retention (D5 finding 3): the list call reads the whole prefix; needs a retention ADR.
+- Material 3 bottom navigation: deferred by design decision D-002 (one header navigation for all platforms, `docs/design/decisions.md`).
+- Supabase live checks V1–V8 (docs/11 §10), done by the owner on the live project; V1 (amr refresh at step-up) and V8 (HS256 still active) block go-live if they fail.
+- The real Netlify Free-plan synchronous limit: the owner reads it after the first deploy, sets `FUNCTION_TIME_LIMIT_MS` and records it in decisions.md (D20).
+- Bundle size: `agents.json` (~925 KB) is bundled into four functions; the Netlify function size limit is **[verify]** (D6).
+

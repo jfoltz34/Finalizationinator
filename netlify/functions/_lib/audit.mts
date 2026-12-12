@@ -47,7 +47,7 @@ const DATA_KEYS: Record<string, readonly string[]> = {
   chat_start: ["agent", "model"],
   job_start: ["jobId", "agent", "model"],
   job_step: ["jobId", "step", "status", "tokens", "inputTokens", "outputTokens"],
-  proposal_created: ["proposalId", "jobId", "source", "agent", "paths", "contentHash", "redFlags", "executable", "files"],
+  proposal_created: ["proposalId", "jobId", "source", "agent", "paths", "contentHash", "redFlags", "executable", "files", "truncated"],
   approve_attempt: ["proposalId", "contentHash", "paths", "files"],
   approve_denied: ["proposalId", "stage", "status"],
   approve_committed: ["proposalId", "commitSha", "paths", "files", "recovered"],

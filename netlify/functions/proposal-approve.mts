@@ -9,7 +9,8 @@
 //   4  requireStepUp(user): a totp amr entry ≤ 600 s old                       403 step_up_required
 //   5  context gate (production, or ALLOW_TEST_APPROVE=1 + loopback GITHUB_API_URL), `approve` rate limit, body
 //   6  load (strong); pending, or approving with an expired lease; ≤ 24 h; CAS → approving + 120 s lease
-//   7  recompute contentHash (stored and body), checkProposal, redFlags/confirmRedFlags  409 / 422 / 428
+//      a truncated diff (D27, SEC-APPR-06) → 422 diff_truncated before the lease, status untouched
+//   7  recompute contentHash (stored and body), checkProposal + checkMessage, redFlags/confirmRedFlags  409/422/428
 //   8  approve_attempt audit (fail closed: 503 audit_unavailable) → lock:commit (409 commit_busy) →
 //      strong re-read: still OUR lease, else 409 not_pending (status untouched)
 //   9  GitHub: stale rule, one tree + one commit with server trailers, PATCH force:false (github.mts commitToMain)
@@ -21,13 +22,13 @@
 import type { Config, Context } from "@netlify/functions";
 import { HttpError, requireRole, requireStepUp, requireUser, type AuthUser, type Role } from "./_lib/auth.mts";
 import { isLoopbackUrl, isProductionContext, loadAuthConfig, readEnv } from "./_lib/config.mts";
-import { deadlineSignal, errorResponse, json, readJson, requestIdOf, requireJsonPost, requireMethod } from "./_lib/http.mts";
+import { deadlineSignal, errorResponse, hardRemainingMs, json, readJson, requestIdOf, requireJsonPost, requireMethod } from "./_lib/http.mts";
 import { checkAuthFail, enforce, noteAuthFail } from "./_lib/ratelimit.mts";
 import { tryAudit, writeAudit } from "./_lib/audit.mts";
-import { checkProposal, contentHash, redFlags } from "./_lib/allowlist.mts";
+import { checkMessage, checkProposal, contentHash, redFlags } from "./_lib/allowlist.mts";
 import { commitToMain, commitUrl, githubConfig, toHttpError } from "./_lib/github.mts";
 import {
-  acquireCommitLock, casProposal, HASH_RE, isExpired, LEASE_MS, loadProposal, PRP_ID_RE, releaseCommitLock, updateProposal,
+  acquireCommitLock, casProposal, HASH_RE, isDiffTruncated, isExpired, LEASE_MS, loadProposal, PRP_ID_RE, releaseCommitLock, updateProposal,
   type Proposal, type ProposalStatus,
 } from "./_lib/proposals.mts";
 
@@ -111,6 +112,9 @@ export default async (req: Request, context: Context): Promise<Response> => {
     const leaseExpired = p0.status === "approving" && Date.parse(p0.approvingUntil ?? "") < now;
     if (p0.status !== "pending" && !leaseExpired) { await denied("not_pending", "load"); throw new HttpError(409, "not_pending"); }
     if (isExpired(p0, now)) { await denied("expired", "load"); throw new HttpError(410, "expired"); }
+    // D27 / SEC-APPR-06: a diff the human could not see in full is never approved. Before the lease, no
+    // approve_attempt audit, status untouched.
+    if (isDiffTruncated(p0)) { await denied("diff_truncated", "diff"); throw new HttpError(422, "diff_truncated"); }
     const myLease = new Date(now + LEASE_MS).toISOString();
     const took = await casProposal({ ...p0, status: "approving", approvingUntil: myLease }, loaded.etag);
     if (!took.ok) { await denied("not_pending", "lease"); throw new HttpError(409, "not_pending"); }
@@ -123,9 +127,9 @@ export default async (req: Request, context: Context): Promise<Response> => {
       await settle("pending"); await denied("hash_mismatch", "hash"); throw new HttpError(409, "hash_mismatch");
     }
     const chk = checkProposal(p.changes);
-    if (!chk.ok) {
+    if (!chk.ok || !checkMessage(p.message)) { // Q-4: the full message rule again, on the stored record
       await settle("pending"); await denied("invalid", "paths");
-      throw new HttpError(422, "invalid", {}, chk.path ? { path: chk.path } : {});
+      throw new HttpError(422, "invalid", {}, !chk.ok && chk.path ? { path: chk.path } : {});
     }
     if (redFlags(p.changes).length > 0 && !body.confirmRedFlags) {
       await settle("pending"); await denied("confirm_required", "red_flags"); throw new HttpError(428, "confirm_required");
@@ -151,6 +155,8 @@ export default async (req: Request, context: Context): Promise<Response> => {
       baseCommit: p.baseCommit,
       changes: p.changes.map((c) => ({ path: c.path, action: c.action, content: c.content, beforeSha: c.beforeSha })),
       message,
+      proposalId: p.id,
+      rereadBudgetMs: () => hardRemainingMs(t0),
     }, deadlineSignal(t0));
 
     if (result.kind === "stale") {

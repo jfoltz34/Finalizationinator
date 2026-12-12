@@ -3,7 +3,8 @@
 //
 // One step = at most ONE bounded Claude call plus the tool calls it asks for:
 //   gate (requireConsole again on every step: token + fresh role + aal) → `step` rate limit → id → body
-//   → strong read with etag → finished? step_mismatch? → per-job lock (onlyIfNew, 60 s TTL, expired lock taken over)
+//   → strong read → finished? step_mismatch? → per-job lock (onlyIfNew, 60 s TTL, expired lock taken over)
+//   → strong RE-read under the lock (etag from this read) → finished? step_mismatch? again (D5-1)
 //   → cancel | budget check | Claude call under the request deadline → tools → events → save with onlyIfMatch
 //   → release the lock in finally.
 // A failed upstream call leaves the job unchanged (same step): the client retries with the same expectStep.
@@ -49,14 +50,23 @@ export default async (req: Request, context: Context): Promise<Response> => {
     if (!JOB_ID_RE.test(jobId)) throw new HttpError(404, "job_not_found");
     const { expectStep, cancel } = parseStepBody(await readJson(req, BODY_CAP_BYTES));
 
-    const loaded = await loadJob(jobId);
-    if (!loaded) throw new HttpError(404, "job_not_found");
-    const { j: job, etag } = loaded;
-    if (TERMINAL.has(job.status)) throw new HttpError(409, "job_finished");
-    if (job.step !== expectStep) throw new HttpError(409, "step_mismatch", {}, { currentStep: job.step });
+    // Cheap pre-check without the lock (answers most repeats at once), then the authoritative check under it.
+    const check = (j: Job) => {
+      if (TERMINAL.has(j.status)) throw new HttpError(409, "job_finished");
+      if (j.step !== expectStep) throw new HttpError(409, "step_mismatch", {}, { currentStep: j.step });
+    };
+    const pre = await loadJob(jobId);
+    if (!pre) throw new HttpError(404, "job_not_found");
+    check(pre.j);
 
     lockOwner = await acquireJobLock(jobId);
     if (!lockOwner) throw new HttpError(409, "job_busy", { "Retry-After": "2" });
+    // D5-1: re-load UNDER the lock (strong read; its etag guards the save) and re-check before any Claude call.
+    // A step that finished between the pre-check and the lock is now seen, so no second Claude call or proposal.
+    const loaded = await loadJob(jobId);
+    if (!loaded) throw new HttpError(404, "job_not_found");
+    const { j: job, etag } = loaded;
+    check(job);
 
     const now = () => new Date().toISOString();
     const added: JobEvent[] = [];

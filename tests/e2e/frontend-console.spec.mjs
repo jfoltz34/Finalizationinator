@@ -145,17 +145,17 @@ test("F4: Approve asks a fresh TOTP code first, then sends Approve; 403 step_up_
   await expect(dlg).toContainText("Commit 1 file to main in test-owner/test-repo and redeploy the live site.");
   // a wrong code: no Approve request
   await dlg.getByLabel("Authenticator code").fill("000000");
-  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await dlg.getByRole("button", { name: "Approve and deploy" }).click();
   await expect(dlg.getByText(/code didn't work/)).toBeVisible();
   expect(approveCalls).toBe(0);
   // right code: verify first, then approve; server says step-up needed: dialog stays and re-asks
   await dlg.getByLabel("Authenticator code").fill(totp(TEST_TOTP_SECRET));
-  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await dlg.getByRole("button", { name: "Approve and deploy" }).click();
   await expect(dlg.getByText("Enter a fresh code from your authenticator app to approve.")).toBeVisible();
   await expect(dlg.getByLabel("Authenticator code")).toHaveValue("");
   expect(order.slice(-2)).toEqual(["verify", "approve"]);
   await dlg.getByLabel("Authenticator code").fill(totp(TEST_TOTP_SECRET, Date.now(), 1));
-  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await dlg.getByRole("button", { name: "Approve and deploy" }).click();
   await expect(dlg).toHaveCount(0);
   await expect(page.getByRole("link", { name: "View the commit on GitHub" })).toHaveAttribute("href", /^https:\/\/github\.com\//);
   expect(order.filter((x) => x === "verify").length).toBe(3); // one TOTP verify per Approve attempt that reached the server step
@@ -169,7 +169,7 @@ test("red flags need a second confirmation before the code is even checked", asy
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   const dlg = page.getByRole("dialog");
   await dlg.getByLabel("Authenticator code").fill("123456");
-  await dlg.getByRole("button", { name: "Approve and commit" }).click();
+  await dlg.getByRole("button", { name: "Approve and deploy" }).click();
   await expect(dlg.getByText("Tick the box to confirm you reviewed the flags.")).toBeVisible();
 });
 
@@ -204,4 +204,45 @@ test("screenshots and axe (serious/critical) for the console and guide pages", a
   await page.goto("/guide/"); await expect(page.getByRole("heading", { name: "Step-by-step guide" })).toBeVisible(); await shot("guide"); await axe("guide");
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(0);
+});
+
+test("D4: Back closes the Approve dialog (not the page) and Cancel does not leave a history trap", async ({ page }) => {
+  await adminAal2(page);
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: proposal() } }));
+  await page.goto("/guide/");
+  await page.goto(`/agents/?proposal=${PRP}`);
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("The live site will update in a few minutes.");
+  await page.goBack(); // Android back / browser back
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`proposal=${PRP}`));
+  await expect(page.getByRole("heading", { name: "docs: mock change" })).toBeVisible();
+  // Cancel pops its own entry: one Back then leaves the page
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.state?.dialog ?? false)).toBe(false); // the dialog's entry is popped
+  await page.goBack();
+  await expect(page).toHaveURL(/\/guide\/$/);
+});
+
+test("D2-2: a truncated proposal cannot be approved here", async ({ page }) => {
+  await adminAal2(page);
+  const p = proposal();
+  p.files[0].diff.truncated = true;
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: p } }));
+  await page.goto(`/agents/?proposal=${PRP}`);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+  await expect(page.getByText("This change is too large to show in full, so it can't be approved here. Ask the agent to split it.").first()).toBeVisible();
+  await expect(page.getByText(/review the rest in GitHub/)).toHaveCount(0);
+});
+
+test("W1/W2/Indigo: wording and theme-color on the static pages", async ({ page }) => {
+  await page.goto("/how-it-works/");
+  await expect(page.getByRole("heading", { name: "Regulatory content: research, not legal advice" })).toBeVisible();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+  await page.goto("/resources/");
+  await expect(page.getByText("None of these links has been checked live yet. Official means published by the authority itself; third-party sources are marked.")).toBeVisible();
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", "Official and third-party sources and tools used by this project.");
 });

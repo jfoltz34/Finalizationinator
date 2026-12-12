@@ -30,6 +30,8 @@ const NEW_DENY = [
   "src/app/supabase.js", "src/app/api.js", "src/pages/auth/flows.js", "src/pages/agents/approve.js", "src/pwa/register.js",
   "tests/auth/x.test.ts", "tests/console/x.test.mjs", "tests/security/x.test.mjs", "tests/mocks/github-mock.mjs",
   "package-lock.json", "src/.git", "docs/sub/package.json",
+  // Q-1 (W5): the shared runtime and the home page that forwards the auth callback
+  "src/app/router.js", "src/app/nested/x.css", "src/APP/api.js", "src/pages/home/home.js", "src/pages/home/callback/x.js",
 ];
 
 describe("checkPath (SEC-PATH-01/02)", () => {
@@ -61,7 +63,7 @@ describe("checkPath (SEC-PATH-01/02)", () => {
 
 describe("checkReadPath (SEC-PATH-05)", () => {
   it.each([
-    ["data/rules/jp.json"], ["src/app/hello.js"], ["public/index.html"], ["docs/README.md"], ["tests/e2e/smoke.spec.mjs"],
+    ["data/rules/jp.json"], ["src/ui/hello.js"], ["public/index.html"], ["docs/README.md"], ["tests/e2e/smoke.spec.mjs"],
     [".claude/agents/orchestrator.md"], [".claude/skills/handoff-protocol/SKILL.md"], ["knowledge/agent-console-engineer/README.md"],
     ["CLAUDE.md"], ["README.md"],
   ])("allows %s", (p) => expect(checkReadPath(p)).toEqual({ ok: true, path: p }));
@@ -69,7 +71,7 @@ describe("checkReadPath (SEC-PATH-05)", () => {
     [".claude/settings.json"], [".claude/settings.local.json"], [".claude/hooks/x.sh"], [".env"], ["docs/.env.local"],
     ["knowledge/x/server.pem"], ["knowledge/x/id.key"], [".git/config"], ["knowledge/.git/HEAD"], [".claude/agents/.env"],
     ["netlify/functions/_lib/github.mts"], ["netlify.toml"], ["scripts/build-agents.mjs"], ["package.json"], ["tests/mocks/github-mock.mjs"],
-    ["supabase/migrations/x.sql"], ["../CLAUDE.md"], ["claude.md/../x"],
+    ["supabase/migrations/x.sql"], ["src/app/api.js"], ["src/pages/home/home.js"], ["../CLAUDE.md"], ["claude.md/../x"],
   ])("refuses %s", (p) => expect(checkReadPath(p).ok).toBe(false));
   it("is case-insensitive on deny like the write side", () => {
     expect(checkReadPath(".CLAUDE/settings.json").ok).toBe(false);
@@ -156,7 +158,11 @@ describe("redFlags (SEC-PATH-06) and isExecutablePath (SEC-PATH-07)", () => {
     expect(redFlags([{ path: "docs/a.md", content: "plain text" }])).toEqual([]);
   });
   it("isExecutablePath", () => {
-    for (const p of ["src/a.js", "src/a.mjs", "src/a.ts", "public/index.html", "src/x.css", "public/i.svg", "public/manifest.webmanifest", "public/x.json", "src/data/resources.json"]) expect(isExecutablePath(p)).toBe(true);
+    for (const p of ["src/a.js", "src/a.mjs", "src/a.ts", "public/index.html", "src/x.css", "public/i.svg", "public/manifest.webmanifest", "public/x.json"]) expect(isExecutablePath(p)).toBe(true);
     for (const p of ["docs/a.md", "data/rules/jp.json", "tests/a.js", "src/readme.md"]) expect(isExecutablePath(p)).toBe(false);
+  });
+  it("isExecutablePath (Q-3): all of src/** and public/** except .md/.txt/.csv and src/data/**.json; unknown extensions fail closed", () => {
+    for (const p of ["src/a.wasm", "public/x.xml", "public/robots", "src/x.jsx", "public/icons/a.png", "src/ui/x.json", "src/data/x.js", "src/datax/a.json", "public/data/a.json"]) expect(isExecutablePath(p)).toBe(true);
+    for (const p of ["src/notes.TXT", "public/a.csv", "src/a/b.md", "src/data/resources.json", "src/data/sub/deep.json", "data/rules/eu/de.json"]) expect(isExecutablePath(p)).toBe(false);
   });
 });

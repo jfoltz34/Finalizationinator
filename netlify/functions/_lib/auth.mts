@@ -31,9 +31,10 @@ export class HttpError extends Error {
   headers: Record<string, string>;
   extra: { currentStep?: number; path?: string };
   /**
-   * Server-side only, set on 401s by auth.mts (decision D25): "expired" = a genuine token whose only fault is `exp`
-   * (its signature was verified first), "missing" = no Authorization header, "invalid" = anything else (bad
-   * signature, shape, alg, unknown kid, wrong claims, getUser refusal). Never sent to the client (toResponse ignores it).
+   * Server-side only, set on 401s by auth.mts (decision D25, docs/07 SEC-RL-01): "expired" = the payload's `exp` is
+   * past, decided BEFORE any JWKS fetch or getUser call (so it may be a forged token, but it cost no network call);
+   * "missing" = no Authorization header; "invalid" = anything else (bad signature, shape, alg, unknown kid, wrong
+   * claims, getUser refusal). Never sent to the client (toResponse ignores it).
    */
   reason?: AuthFailReason;
   constructor(
@@ -218,8 +219,7 @@ async function verifyWithJwks(cfg: AuthConfig, token: string, header: Record<str
     return payload as Record<string, unknown>;
   } catch (err) {
     const code = (err as { code?: string })?.code ?? "verify_failed";
-    // jose checks the signature before the claims, so ERR_JWT_EXPIRED means a genuine, merely expired token.
-    throw unauthorized(code, code === "ERR_JWT_EXPIRED" ? "expired" : "invalid");
+    throw unauthorized(code, code === "ERR_JWT_EXPIRED" ? "expired" : "invalid"); // expiry is normally caught pre-network
   }
 }
 
@@ -277,6 +277,11 @@ export async function requireUser(req: Request, opts: { forceGetUser?: boolean }
   const cfg = config();
   const { token, header, payload } = readBearer(req); // shape + alg allow-list, before any network call
   const nowS = Math.floor(Date.now() / 1000);
+  // D25 / SEC-RL-01: exp is checked from the (not yet verified) payload BEFORE any JWKS fetch or getUser call,
+  // in every mode, so an expired token, genuine or forged, costs no network call. That is what makes it safe for
+  // the authfail limit to skip reason "expired". A token without a numeric exp is "invalid".
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) throw unauthorized("exp_missing");
+  if (payload.exp + CLOCK_TOLERANCE_S <= nowS) throw unauthorized("exp_prenetwork", "expired");
 
   let claims: Record<string, unknown>;
   let email: string | undefined;

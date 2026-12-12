@@ -4,11 +4,12 @@
 
 It is aligned with the security spec [07](07-agent-console-security.md): where a row below implements a control, the control ID (`SEC-…`) is named. **If this file and docs/07 disagree on a security rule, docs/07 wins**; tell `software-architect` so this file is fixed.
 
-Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward commit to `main`), [ADR-002](decisions.md) (Netlify Free, step loop), [ADR-003](decisions.md) (fine-grained PAT), [ADR-004](decisions.md) (Supabase Auth), [ADR-005](decisions.md) (roles, RLS, super_admin + aal2 console, step-up at Approve), [ADR-006](decisions.md) (publishable key only), lead decisions D1–D15 ([decisions.md](decisions.md)). Step loop: [08](08-long-running-agent-jobs.md). Commits: [09](09-github-commits.md). Auth flows and owner setup: `docs/11-supabase-auth.md`.
+Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward commit to `main`), [ADR-002](decisions.md) (Netlify Free, step loop), [ADR-003](decisions.md) (fine-grained PAT), [ADR-004](decisions.md) (Supabase Auth), [ADR-005](decisions.md) (roles, RLS, super_admin + aal2 console, step-up at Approve), [ADR-006](decisions.md) (publishable key only), lead decisions D1–D27 ([decisions.md](decisions.md)). Step loop: [08](08-long-running-agent-jobs.md). Commits: [09](09-github-commits.md). Auth flows and owner setup: `docs/11-supabase-auth.md`.
 
 **Version 2 (2026-12-12).** Changes from version 1, all to match docs/07 and the lead's decisions:
 - Error codes: `unauthorized` (was `unauthenticated`); new `step_up_required`, `410 expired`, `428 confirm_required`, `approve_disabled_in_context` (was `forbidden_context`), `not_pending`, `invalid`, `config_error`.
 - R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); §2.5 production origin from `SITE_URL`; `FUNCTION_TIME_LIMIT_MS` and `SITE_URL` in §8; break-glass audit failure → 503 `audit_unavailable`; §5 aligned with B2's code (own JWKS cache + `createLocalJWKSet`, `HttpError` without parameter properties, `setAuditSink`, `config.mts` exports, `is_anonymous` → 401); `next` may be `/agents/?agent=<name>` (§1.2); password minimum 12 (§1.2); any non-200 profiles read → `503 auth_unavailable` (§5).
+- E1 as-built update (2026-12-12, after the D2–D8 reviews): §2.1 `/api/health` exempt from `X-Request-Id`; §2.4 `422 diff_truncated` (D27); §2.6 `authfail` counts only bad-token 401s (D25) and the meaning of the global job cap; §4.6 the request-deadline model (D20) and lock-then-re-check; §4.9 step 6 refuses truncated diffs before the lease, step 9 reconciliation (422 with `main` unmoved, PATCH timeout → `recovered`); §4.11 D24 trailer rule, DENY now includes `src/app/**` and `src/pages/home/**` (docs/07 §4.1); §6 lock values `{until, owner}`; §6.1 token budget; §8 `SITE_URL` test value.
 - `contentHash` is `"sha256:<hex>"` over `{path, mode, content}` (SEC-PATH-04).
 - `/api/me` and `/api/health` bodies are narrower.
 - Blobs keys use the `${ctx}:` prefix (SEC-CTX-01); audit event names come from SEC-AUD-02.
@@ -70,6 +71,7 @@ Vite 8 multi-page app, vanilla JS ES modules, output `dist/`. Shared code in `sr
 - Same origin. Each route is one file in `netlify/functions/*.mts` with `export const config = { path: "/api/..." }`. Shared code lives in `netlify/functions/_lib/`.
 - Request bodies are JSON (UTF-8). Every response, including errors and SSE, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Type` and `X-Request-Id: <requestId>` (SEC-HDR-03). No `Access-Control-Allow-*` header, ever (SEC-WEB-03).
 - `requestId` = Netlify's `context.requestId`, or `crypto.randomUUID()` when that is missing (local runner).
+- Exception: `GET /api/health` (public, no auth, no Blobs) sends only `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and its JSON `Content-Type`; it has no `X-Request-Id` (D5 review). Every other route, error and SSE response carries all four headers.
 
 ### 2.2 Auth levels
 | Level | Meaning | Helper calls (§5) |
@@ -125,6 +127,7 @@ Every non-2xx JSON response is:
 | 413 | `payload_too_large` | body over the route's cap | — |
 | 415 | `unsupported_media_type` | POST not `application/json` | SEC-WEB-02 |
 | 422 | `invalid` | stored proposal fails `checkProposal` at approve time (path or limits; body may have `path`) | SEC-APPR-07, SEC-PATH-01..03 |
+| 422 | `diff_truncated` | a file's diff was truncated (> 200 KB), so the human could not see the whole change; Approve is refused before the lease, with no `approve_attempt` audit (D27) | SEC-APPR-06 (D2-2) |
 | 428 | `confirm_required` | red flags present and the body lacks `"confirmRedFlags": true` | SEC-APPR-07 |
 | 429 | `rate_limited` | a limit in §2.6 | SEC-RL-01, -02 |
 | 500 | `internal` | anything unexpected | — |
@@ -143,14 +146,14 @@ Every non-2xx JSON response is:
 - Compare the full origin string (scheme, host, port).
 
 ### 2.6 Rate limits (SEC-RL; Blobs fixed windows)
-Key `${ctx}:rl:<kind>:<subject>:<windowStart>` in store `ratelimit`. Subject = user id (JWT `sub`), or `context.ip` for `authfail` **[verify]**.
+Key `${ctx}:rl:<kind>:<subject>:<windowStart>` in store `ratelimit`. Subject = user id (JWT `sub`), or `context.ip` for `authfail` **[verify]**; a request with no IP counts in one shared `noip` bucket (D25).
 
 | Kind | Routes | Limit (start values) |
 |---|---|---|
-| `authfail` | any gated route ending in 401, per IP | 30 / 10 min |
+| `authfail` | per IP: only `401`s for a bad token (shape, `alg`, unknown `kid`, bad signature, wrong claims, getUser rejects). An **expired** token is not counted: `exp` is checked before any network call, and every signed-in tab sends one when its session lapses (D25) | 30 / 10 min |
 | `read` | `GET /api/me`, `/api/agents`, `/api/jobs/:id`, `/api/proposals/:id`, `/api/audit` | 300 / hour per user |
 | `chat` | `POST /api/agents/:name/chat` | 30 / hour per user |
-| `jobs` | `POST /api/agents/:name/jobs` | 10 / hour per user; at most **3** jobs `queued`/`running` across all users |
+| `jobs` | `POST /api/agents/:name/jobs` | 10 / hour per user; at most **3** active jobs across all users. Active = `queued` or `running` **and** `updatedAt` within the last hour, so an abandoned job stops counting after an hour. Best effort: two creates can race past it. Checked before the `Idempotency-Key` is claimed |
 | `step` | `POST /api/jobs/:id/step` | ≤ 20 steps and the token budget per job; 240 / hour per user as a flood guard |
 | `approve` | `POST /api/proposals/:id/approve` | 10 / hour per user |
 | `reject` | `POST /api/proposals/:id/reject` | 30 / hour per user |
@@ -295,7 +298,7 @@ Header: optional `Idempotency-Key` (1–64 chars, `^[A-Za-z0-9_-]+$`). Request (
 ### 4.6 `POST /api/jobs/:id/step` (console)
 Request (cap 1 KB): `{ "expectStep": 3 }`, or, to cancel without a Claude call, `{ "expectStep": 3, "cancel": true }`.
 - `expectStep`: integer 0–20, the job's `step` as the client last saw it.
-- Any super_admin may step any job; the job lock serialises them.
+- Any super_admin may step any job; the job lock serialises them. Jobs are shared among super_admins, with no `createdBy` restriction (D26, an accepted risk in docs/07).
 - Every step runs `requireConsole` again (token + fresh role + aal).
 
 `200`:
@@ -318,13 +321,14 @@ Request (cap 1 KB): `{ "expectStep": 3 }`, or, to cancel without a Claude call, 
 - Errors: `step_mismatch` (with `currentStep`), `job_busy` (`Retry-After`), `job_finished`, plus the common ones.
 - Client loop: call again at once while `running`. On `job_busy`, `429`, `502` or `504`, back off 1 s, 2 s, 4 s (max 3 tries). On `visibilitychange` → visible, `GET /api/jobs/:id` and resume.
 - Server algorithm: [knowledge/software-architect/examples/03-step-endpoint-contract/CONTRACT.md](../knowledge/software-architect/examples/03-step-endpoint-contract/CONTRACT.md):
-  1. strong read with an ETag;
-  2. take the lock with `onlyIfNew`;
-  3. make one bounded Claude call;
-  4. save with `onlyIfMatch`;
-  5. release the lock in `finally`.
+  1. optional pre-check (strong read: terminal → `job_finished`, wrong step → `step_mismatch`);
+  2. take the lock (`onlyIfNew`, value `{until, owner}`; an expired lock is taken over with `onlyIfMatch`);
+  3. **under the lock, re-load the job (strong) and re-check** terminal status and `expectStep`; keep this read's ETag (D5 finding 1: otherwise a second stepper runs the model and its tools, e.g. a duplicate proposal, before its save fails);
+  4. make one bounded Claude call and run its tools;
+  5. save with `onlyIfMatch` on the ETag from 3;
+  6. release the lock in `finally`, only if `owner` is still ours.
 
-  Keep each step well under 10 s (ADR-002). The error envelope in that example is superseded by §2.4.
+  **Deadline model (D20):** each request takes `t0` at entry and stops upstream work at `FUNCTION_TIME_LIMIT_MS − 1500 ms − elapsed` (never less than 1 s; `deadlineSignal` in `_lib/http.mts`). One step is one Claude call (`max_tokens` ≤ 8192, effort `medium`) plus its tool calls. Until the Free-plan synchronous limit is read and set (§8), a step that overruns is killed by the platform: the job stays at the same step and the lock expires after 60 s, so the client's retry is safe. The error envelope in that example is superseded by §2.4.
 
 ### 4.7 `GET /api/jobs/:id?after=<seq>` (console)
 `after`: optional integer ≥ -1 (default -1). Returns at most 200 events after it.
@@ -418,19 +422,21 @@ Server order (stop at the first failure; IDs from docs/07 §9):
 | 3 | SEC-APPR-03 | `requireRole(user, ["super_admin"], { aal: "aal2", strictAal: true })`: fresh role read; `REQUIRE_AAL2=false` does **not** apply | 403 `forbidden_role` / `mfa_required` |
 | 4 | SEC-APPR-04 | `requireStepUp(user)`: newest `amr` entry with `method: "totp"` has `timestamp` ≥ now − 600 s | 403 `step_up_required` |
 | 5 | SEC-APPR-05 | context gate: `CONTEXT === "production"`, or (`CONTEXT !== "production"` and `ALLOW_TEST_APPROVE === "1"` and `GITHUB_API_URL` is **set and loopback**: protocol `http:`/`https:`, hostname `127.0.0.1`, `localhost` or `::1` (SEC-ENV-03, R1); unset or any other host → denied); then rate limit `approve`; then body schema | 403 `approve_disabled_in_context` / 429 / 400 |
-| 6 | SEC-APPR-06 | load the proposal (strong). It must be `pending`, or `approving` with `approvingUntil` in the past (a crashed approve). `createdAt` ≤ 24 h. Then **consume**: set `status: "approving"`, `approvingUntil: now + 120 s` with `onlyIfMatch: <etag>` | 404 / 409 `not_pending` / 410 `expired` |
+| 6 | SEC-APPR-06 | load the proposal (strong). It must be `pending`, or `approving` with `approvingUntil` in the past (a crashed approve). `createdAt` ≤ 24 h. **No file's `diff.truncated` is `true`** (D27; refused here, before the lease, so the status stays `pending` and no `approve_attempt` is written; `approve_denied` is). Then **consume**: set `status: "approving"`, `approvingUntil: now + 120 s` with `onlyIfMatch: <etag>` | 404 / 409 `not_pending` / 410 `expired` / 422 `diff_truncated` |
 | 7 | SEC-APPR-07 | recompute `contentHash` from storage, compare with the body; re-run `checkProposal` and `redFlags` on the stored files; red flags need `confirmRedFlags === true` | 409 `hash_mismatch` / 422 `invalid` / 428 `confirm_required` |
 | 8 | SEC-APPR-08 | write the `approve_attempt` audit event **before any GitHub call**; if the write fails, stop (fail closed, SEC-AUD-03). Take `lock:commit` (`onlyIfNew`, 60 s TTL). Then **re-read the proposal (strong)** under the lock: it must still be `approving` with the `approvingUntil` this request wrote (our lease), otherwise stop (R1) | 503 `audit_unavailable` / 409 `commit_busy` / 409 `not_pending` |
-| 9 | SEC-APPR-09 | GitHub ([09 Option B](09-github-commits.md)): read `main` HEAD. If HEAD ≠ `baseCommit` and any touched file's blob ≠ its `beforeSha` (or a `create` path now exists) → `stale`. Otherwise build one tree on HEAD (mode `100644`), one commit with the server trailers, and `PATCH` the ref with `force: false`. A `422` → redo step 9 once from the new HEAD, then `stale` | 409 `stale` / 502 `github_auth_failed` / 502 `upstream_error` |
+| 9 | SEC-APPR-09 | GitHub ([09 Option B](09-github-commits.md)): read `main` HEAD. If HEAD ≠ `baseCommit` and any touched file's blob ≠ its `beforeSha` (or a `create` path now exists) → `stale`. Otherwise build one tree on HEAD (mode `100644`), one commit with the server trailers, and `PATCH` the ref with `force: false`. A PATCH `422`: re-read `main`. If it now equals our new commit → committed (`recovered`). If `main` moved → redo step 9 once from the new HEAD (stale check included), then `stale`. If `main` did **not** move → `502 upstream_error`, proposal back to `pending` (nothing changed on GitHub). A PATCH timeout or network error is **never re-sent**: re-read `main` (bounded by the request deadline); equal to our commit → committed with `recovered: true`, otherwise `failed` | 409 `stale` / 502 `github_auth_failed` / 502 `upstream_error` / 504 `upstream_timeout` |
 | 10 | SEC-APPR-10 | set `committed`, `commitSha`, `approvedBy`; audit `approve_committed`; release the lock in `finally` | — |
 
-Status after a failure past step 6:
-- **Back to `pending`** for `hash_mismatch`, `invalid`, `confirm_required`, `audit_unavailable`, `commit_busy`, and for GitHub errors raised **before** the ref `PATCH`.
+Status after a failure:
+- **Back to `pending`** for `hash_mismatch`, `invalid`, `confirm_required`, `audit_unavailable`, `commit_busy`, for GitHub errors raised **before** the ref `PATCH`, and for a PATCH `422` with `main` unmoved.
+- **`committed`** (with `recovered: true` in the `approve_committed` audit event) when a PATCH timed out or got a 422 but `main` now points at our commit.
+- **Unchanged** for every failure up to and including step 6 (`diff_truncated`, `expired`, `not_pending`, and the auth, context and body checks).
 - **Unchanged** for `not_pending` at step 8: the lease belongs to another request, so this one releases the commit lock and touches nothing else.
 - **`stale`** for `stale`.
-- **`failed`** when the ref `PATCH` itself failed with something other than 422.
+- **`failed`** when the ref `PATCH` itself failed with something other than 422 and the re-read does not show our commit on `main`.
 
-Each case writes `approve_denied` with the code.
+Each failure from step 5 on writes `approve_denied` with the code (auth failures at steps 2–4 write `auth_denied`).
 
 Commit message (the model's `message`, then trailers added by the server only; SEC-AI-03, -04):
 ```
@@ -451,16 +457,16 @@ Request (cap 2 KB): `{ "reason": "Wrong source." }`. `reason` is optional, ≤ 5
 `200`: `{ "proposalId": "prp_…", "status": "rejected" }`. A proposal that isn't `pending` → `409 not_pending`. Audit `proposal_rejected`.
 
 ### 4.11 Agent tools (server-side only; L-9, SEC-AI-01..04)
-| Tool | Input (strict JSON Schema, `additionalProperties: false`; unknown fields dropped) | Result to the model |
+| Tool | Input (strict JSON Schema, `additionalProperties: false`; unknown fields are **rejected**, SEC-AI-03) | Result to the model |
 |---|---|---|
 | `read_repo_file` | `{ "path": string ≤ 200 }` | file text (≤ 200 KB) at `main` HEAD, inside a `<data source="repo:<path>">` block, or `{ "ok": false, "errors": ["<code>"] }`. Paths checked with `checkReadPath` (SEC-PATH-05) |
 | `propose_changes` | `{ "files": [{ "path": string ≤ 200, "content": string ≤ 204800 }] (1–10), "message": string 1–100, "rationale": string 1–4000 }` | `{ "ok": true, "proposalId": "prp_…" }` or `{ "ok": false, "errors": ["<code>"] }` |
 
-- `message` is one line with no CR/LF or control characters, and must not match `^[A-Za-z-]+:\s` (trailer form; SEC-AI-03).
+- `message` is one line with no CR/LF or control characters, and must not match `/^\s*(agent|proposal|approved-by|reviewed-by|acked-by|tested-by|signed-off-by|co-authored-by)\s*:/i` (D24, SEC-AI-03). Only these trailer keys are refused, so Conventional Commits subjects such as `fix: …` or `docs: …` are allowed. A one-line message can never become a trailer anyway: the server appends its trailers after a blank line.
 - `content: null` (a delete) is **refused in v1** with error code `delete_not_supported`. The server picks `action`:
   - `update` if the path exists at `baseCommit`, recording its blob SHA as `beforeSha`;
   - `create` otherwise.
-- `checkProposal` (allow-list, deny-list, limits) runs at proposal time; if it fails, no proposal is stored. It runs again at approve time.
+- `checkProposal` (allow-list, deny-list, limits) runs at proposal time; if it fails, no proposal is stored. It runs again at approve time. The ALLOW and DENY lists are defined in docs/07 §4.1 and `_lib/allowlist.mts`, not here. DENY includes `src/app/**` (the shared runtime: auth, API client, page guards) and `src/pages/home/**` (Quinn D2-1), so Console Approve can change page content but not shared runtime code.
 - The server sets `id`, `agent`, `createdBy`, `createdAt`, `baseCommit`, `beforeSha`, `diff`, `redFlags`, `executable` and `contentHash` (SEC-AI-04). It audits `proposal_created`.
 
 ### 4.12 `GET /api/audit?limit=50&before=<cursor>` (console; SEC-AUD-04)
@@ -570,10 +576,10 @@ Every key starts with the deploy context, `${ctx}:` with `ctx = CONTEXT || "dev"
 | Store | Key | Value |
 |---|---|---|
 | `jobs` | `${ctx}:job/<jobId>` | job record (§6.1) |
-| `jobs` | `${ctx}:lock/<jobId>` | `{ "until": "<ISO>" }` (60 s TTL) |
+| `jobs` | `${ctx}:lock/<jobId>` | `{ "until": "<ISO>", "owner": "<random UUID>" }` (60 s TTL; released only by its owner) |
 | `jobs` | `${ctx}:idem/<userId>/<Idempotency-Key>` | `{ "jobId": "…", "at": "<ISO>" }` (24 h) |
 | `proposals` | `${ctx}:prp/<prpId>` | proposal record (§6.2) |
-| `proposals` | `${ctx}:lock:commit` | `{ "until": "<ISO>" }` (60 s TTL) |
+| `proposals` | `${ctx}:lock:commit` | `{ "until": "<ISO>", "owner": "<random UUID>" }` (60 s TTL; released only by its owner) |
 | `audit` | `${ctx}:audit/<13-digit (9999999999999 − epoch ms)>-<requestId>` | audit event (§6.3). The inverted time makes a prefix list return newest first |
 | `ratelimit` | `${ctx}:rl:<kind>:<subject>:<windowStart>` | `{ "count": n }` |
 
@@ -592,6 +598,8 @@ Every key starts with the deploy context, `${ctx}:` with `ctx = CONTEXT || "dev"
 - `status` ∈ `queued | running | waiting_approval | done | failed | cancelled`.
 - `messages` (the Claude conversation) is server-only.
 - `events` keeps the last 200 events: `{ seq, type, at, text?, tool?, ok?, proposalId? }`, with `type` ∈ `text | tool_use | proposal | error | budget`.
+- **Token budget:** `tokensUsed` adds, per step, `input_tokens + cache_creation_input_tokens + output_tokens` from the Claude `usage`. Cache reads are not counted (they re-read the same prefix at 0.1× price; the monthly spend cap still covers them, D15). The first step's cache write of the agent's prompt (up to ~50k tokens) uses about a third of the 160 000 budget.
+- A record over 4 MB fails the job (`error: "state_too_large"`) instead of growing.
 
 ### 6.2 Proposal record (extends [06 §4](06-agent-console.md))
 ```json
@@ -693,8 +701,8 @@ Set in Netlify (Site configuration → Environment variables). Secrets are Funct
 | `GITHUB_REPO` | Functions | no | `jfoltz34/Finalizationinator` | `jfoltz34/Finalizationinator` (D13) | `test-owner/test-repo` |
 | `GITHUB_API_URL` | Functions, test-only | no | `https://api.github.com` | **unset**; same rule as `ANTHROPIC_BASE_URL` | `http://127.0.0.1:54323` |
 | `ALLOW_TEST_APPROVE` | Functions, test-only | no | unset | **never set** | `1` |
-| `CONTEXT`, `URL`, `DEPLOY_PRIME_URL` | Netlify-provided (set them yourself for local runs) | — | — | Netlify's values | `CONTEXT=dev`, `URL=http://localhost:8888` |
-| `SITE_URL` | Functions | yes in production | — | the production origin, e.g. `https://<site>.netlify.app` (D21); missing → `503 config_error` on every POST | unset (dev uses `URL`) |
+| `CONTEXT`, `URL`, `DEPLOY_PRIME_URL` | Netlify-provided (set them yourself for local runs) | — | — | Netlify's values; not used for the production Origin check (`SITE_URL` is) | `CONTEXT=dev`, `URL=http://localhost:8888` (outside production the Origin check uses `DEPLOY_PRIME_URL`, then `URL`, then `http://localhost:8888` in `dev` only, §2.5) |
+| `SITE_URL` | Functions | yes in production | — | the production origin, e.g. `https://<site>.netlify.app` (D21). **The production Origin check reads only this**, never `URL` or `DEPLOY_PRIME_URL`; missing → `503 config_error` on every POST | `http://localhost:8888` (set by `tests/setup/env.test.mjs`; read only in production) |
 | `FUNCTION_TIME_LIMIT_MS` | Functions | no | `26000` | the real Free-plan synchronous limit in ms, set by the owner (D20) **[verify]**; values outside 2000–900000 fall back to the default | unset |
 
 - **Forbidden names** (SEC-ENV-05; gated routes `503 config_error` and the build fails if any is set): `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `APP_PASSWORD_HASH`, `SESSION_SECRET`.

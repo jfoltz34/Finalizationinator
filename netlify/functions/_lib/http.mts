@@ -166,6 +166,13 @@ export function remainingMs(t0: number, now = Date.now()): number {
   return Math.max(1_000, functionTimeLimitMs() - SAFETY_MS - (now - t0));
 }
 
+/** Q-6: milliseconds left before the platform's hard limit, minus 500 ms for the final writes; may be ≤ 0. Used
+ *  only for the one recovery read after a PATCH timeout, which runs after the deadline signal may have fired. */
+export const FINAL_WRITES_MS = 500;
+export function hardRemainingMs(t0: number, now = Date.now()): number {
+  return functionTimeLimitMs() - FINAL_WRITES_MS - (now - t0);
+}
+
 /** AbortSignal for the rest of the request; `cap` lowers it further (e.g. a job step's own budget). */
 export function deadlineSignal(t0: number, cap = Infinity): AbortSignal {
   return AbortSignal.timeout(Math.min(cap, remainingMs(t0)));

@@ -182,15 +182,20 @@ async function touchedFilesChanged(cfg: GitHubConfig, head: string, changes: Com
  */
 export async function commitToMain(
   cfg: GitHubConfig,
-  args: { baseCommit: string; changes: CommitChange[]; message: string },
+  args: { baseCommit: string; changes: CommitChange[]; message: string; proposalId?: string; rereadBudgetMs?: () => number },
   signal: AbortSignal,
 ): Promise<CommitResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let head: string, newSha: string;
     try {
       head = await getHead(cfg, signal);
-      if (head !== args.baseCommit && await touchedFilesChanged(cfg, head, args.changes, signal)) return { kind: "stale", head };
       const headCommit = await gh(cfg, "GET", `git/commits/${head}`, signal);
+      // Q-6 (optional part): main already carries THIS proposal (an earlier attempt's PATCH landed but was not
+      // recorded) → committed, recovered. Only the exact trailer line the server writes counts.
+      if (head !== args.baseCommit && args.proposalId && hasProposalTrailer(headCommit?.message, args.proposalId)) {
+        return { kind: "committed", commitSha: head, head, recovered: true };
+      }
+      if (head !== args.baseCommit && await touchedFilesChanged(cfg, head, args.changes, signal)) return { kind: "stale", head };
       const baseTree = headCommit?.tree?.sha;
       if (typeof baseTree !== "string" || !SHA_RE.test(baseTree)) throw new GitHubError("upstream_error");
       const tree = await gh(cfg, "POST", "git/trees", signal, {
@@ -218,16 +223,30 @@ export async function commitToMain(
         return { kind: "error_before_patch", error: new GitHubError("upstream_error", 422) }; // main unchanged: nothing moved
       }
       if (err.code === "upstream_timeout" || err.status === null) {
-        // The PATCH may have landed. Look, never re-send it.
-        try {
-          const now = await getHead(cfg, AbortSignal.timeout(PER_CALL_TIMEOUT_MS));
-          if (now === newSha) return { kind: "committed", commitSha: newSha, head, recovered: true };
-        } catch { /* unknown: fall through to failed */ }
+        // The PATCH may have landed. Look once, never re-send it. Q-6/D5-6: the look is bounded by what is left
+        // of the request (the deadline signal may already have fired), so it cannot run past the platform limit.
+        const budget = Math.min(PER_CALL_TIMEOUT_MS, args.rereadBudgetMs ? args.rereadBudgetMs() : PER_CALL_TIMEOUT_MS);
+        if (budget >= MIN_REREAD_MS) {
+          try {
+            const now = await getHead(cfg, AbortSignal.timeout(budget));
+            if (now === newSha) return { kind: "committed", commitSha: newSha, head, recovered: true };
+          } catch { /* unknown: fall through to failed */ }
+        }
       }
       return { kind: "error_at_patch", error: err };
     }
   }
   return { kind: "error_before_patch", error: new GitHubError("upstream_error") };
+}
+
+const MIN_REREAD_MS = 200;
+
+/** True if a commit message has the exact server trailer line `Proposal: <id>` (after the blank line). */
+export function hasProposalTrailer(message: unknown, proposalId: string): boolean {
+  if (typeof message !== "string") return false;
+  const cut = message.lastIndexOf("\n\n");
+  if (cut < 0) return false;
+  return message.slice(cut + 2).split("\n").some((l) => l === `Proposal: ${proposalId}`);
 }
 
 export function isSha(s: unknown): s is string { return typeof s === "string" && SHA_RE.test(s); }

@@ -26,7 +26,7 @@ const BY_CODE = {
   expired: 'This proposal expired. Ask the agent to propose it again.',
   stale: 'The live code changed since this proposal was made. Ask the agent to propose it again.',
   invalid: 'This proposal no longer passes the safety checks.',
-  diff_truncated: 'This change is too large to review here, so it cannot be approved in the Console.',
+  diff_truncated: 'This change is too large to show in full, so it can\'t be approved here. Ask the agent to split it.',
   commit_busy: 'Another approval is running. Try again in a few seconds.',
   approve_disabled_in_context: 'Approve is switched off in this environment.',
   github_auth_failed: 'GitHub token expired or invalid; ask the owner to rotate it.',
