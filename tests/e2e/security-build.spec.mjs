@@ -24,7 +24,7 @@ for (const path of ROUTES) {
     expect(h["x-content-type-options"]).toBe("nosniff");
     expect(h["referrer-policy"]).toBe("same-origin");
     expect(await page.locator("script:not([src])").count()).toBe(0);
-    expect(await page.locator("[style]").count()).toBe(0);
+    expect(await page.locator("[style]:not(body)").count()).toBe(0); // body gets a CSSOM custom property from the install bar, which CSP allows
   });
 }
 

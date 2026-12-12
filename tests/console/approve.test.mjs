@@ -133,9 +133,13 @@ describe("ABUSE-41 / ABUSE-23: never two commits", () => {
   it("five parallel approves, then a retry → exactly one commit in total", async () => {
     const p = await propose([{ path: "docs/guide.md", content: "five\n" }]);
     const rs = await Promise.all(Array.from({ length: 5 }, () => approve(p.id, { contentHash: p.contentHash })));
-    expect(rs.filter((r) => r.status === 200).length).toBeLessThanOrEqual(1);
     expect(rs.every((r) => r.status === 200 || r.status === 409)).toBe(true);
-    if (!rs.some((r) => r.status === 200)) await approve(p.id, { contentHash: p.contentHash });
+    // The local Blobs server does not make onlyIfMatch atomic, so a request whose lease CAS should have failed can
+    // still get through; it then finds this proposal's trailer on main and answers 200 "recovered" with the SAME
+    // commit (Q-6). Safety property: one commit, and every 200 names it.
+    const shas = new Set(await Promise.all(rs.filter((r) => r.status === 200).map(async (r) => (await r.json()).commitSha)));
+    expect(shas.size).toBeLessThanOrEqual(1);
+    if (shas.size === 0) expect((await approve(p.id, { contentHash: p.contentHash })).status).toBe(200);
     expect(await approve(p.id, { contentHash: p.contentHash }).then((r) => r.status)).toBe(409);
     expect(W.gh.commits()).toHaveLength(1);
   });

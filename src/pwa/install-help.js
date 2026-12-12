@@ -1,12 +1,13 @@
 // Install help. showInstallHelp() = iOS "Share -> Add to Home Screen" card (dismissible, remembered).
 // initInstallPrompt() = Android/Chromium "Install app" button via beforeinstallprompt.
 import './pwa.css';
-import { buildBar, mountBar, shouldShowIosHelp, createInstallController, isDismissed, rememberDismissal } from './core.js';
+import { buildBar, mountBar, shouldShowIosHelp, createInstallController, iosHelpAllowedPath, isDismissed, rememberDismissal } from './core.js';
 
 const INSTALL_DISMISS_KEY = 'pwa:installDismissedAt';
 
-/** @returns {HTMLElement|null} the card, or null when not applicable (not iOS, installed, dismissed). */
+/** @returns {HTMLElement|null} the card, or null when not applicable (not iOS, installed, dismissed, or not / or /auth/). */
 export function showInstallHelp() {
+  if (!iosHelpAllowedPath(window.location.pathname)) return null;
   if (!shouldShowIosHelp({ win: window, storage: window.localStorage })) return null;
   if (document.getElementById('pwa-ios-help')) return null;
   const bar = buildBar(document, {

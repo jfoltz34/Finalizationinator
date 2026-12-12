@@ -3,7 +3,12 @@
 import { test, expect } from "@playwright/test";
 import { SB, ORIGIN, mintToken, authHeaders, postHeaders, getJson, postJson, resetMocks, USER_ID, ADMIN_ID } from "./helpers.mjs";
 
-test.beforeEach(async () => { await resetMocks(); });
+// API-level checks do not depend on the device, and every rejected token counts toward the per-IP authfail limit
+// (30 / 10 min, SEC-RL-01). Running them once, on the desktop project, keeps a full three-project run under that budget.
+test.beforeEach(async ({}, info) => {
+  test.skip(info.project.name !== "desktop-chromium", "API checks run once, on the desktop project (authfail budget)");
+  await resetMocks();
+});
 
 const BAD_KINDS = ["expired", "wrong-iss", "wrong-aud", "none", "hs256", "tampered", "unknown-kid", "jku"];
 

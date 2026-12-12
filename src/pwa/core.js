@@ -90,17 +90,35 @@ export function mountBar(doc, bar) {
   const body = doc.body;
   body.append(bar);
   body.classList.add('pwa-bar-open');
-  const h = bar.getBoundingClientRect?.().height ?? 0;
-  body.style.setProperty('--pwa-bar-h', `${Math.ceil(h) + 24}px`); // CSSOM, allowed by CSP
+  const win = doc.defaultView;
+  // Reserve space for the tallest visible bar; re-measured on resize/rotation (bars wrap).
+  const measure = () => {
+    let h = 0;
+    for (const b of doc.querySelectorAll('.pwa-bar')) h = Math.max(h, Math.ceil(b.getBoundingClientRect().height));
+    body.style.setProperty('--pwa-bar-h', `${h + 24}px`); // CSSOM, allowed by CSP
+  };
+  measure();
+  const ro = typeof win?.ResizeObserver === 'function' ? new win.ResizeObserver(measure) : null;
+  ro?.observe(bar);
+  win?.addEventListener('orientationchange', measure);
+  win?.addEventListener('resize', measure);
   const orig = bar.remove.bind(bar);
   bar.remove = () => {
     orig();
+    ro?.disconnect();
+    win?.removeEventListener('orientationchange', measure);
+    win?.removeEventListener('resize', measure);
     if (!doc.querySelector('.pwa-bar')) {
       body.classList.remove('pwa-bar-open');
       body.style.removeProperty('--pwa-bar-h');
-    }
+    } else measure();
   };
   return bar;
+}
+
+/** The iOS install card appears only on the home and sign-in pages, never on working pages (/agents/ etc.). */
+export function iosHelpAllowedPath(pathname) {
+  return /^\/(index\.html)?$/.test(pathname) || /^\/auth\/?(index\.html)?$/.test(pathname);
 }
 
 const DAY = 24 * 60 * 60 * 1000;
