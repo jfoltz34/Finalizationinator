@@ -51,6 +51,13 @@ export async function startConsoleWorld() {
       },
       noTotp: () => supa.mint({ user: "admin", aal: "aal2", amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] }),
     },
+    /** Rate-limit counters are per user per hour; tests reset them so the 10/h approve limit doesn't leak between cases. */
+    async clearRateLimits() {
+      const { getStore } = await import("@netlify/blobs");
+      const store = getStore({ name: "ratelimit", consistency: "strong" });
+      const { blobs } = await store.list();
+      await Promise.all(blobs.map((b) => store.delete(b.key)));
+    },
     setRole(id, role) { const p = supa.state.profiles.get(id); if (p) p.role = role; },
     async stop() { await Promise.all([supa.close(), anth.close(), gh.close()]); await stopBlobs(); },
   };

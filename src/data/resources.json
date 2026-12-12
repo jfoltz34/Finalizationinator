@@ -31,14 +31,14 @@
     "group": "Data APIs",
     "title": "openFDA APIs",
     "url": "https://open.fda.gov/apis/",
-    "why": "Entry point for the food enforcement (recalls) and CAERS endpoints.",
+    "why": "Entry point for the food enforcement (recalls) and food adverse event (HFCS) endpoints.",
     "official": true
   },
   {
     "group": "Data APIs",
     "title": "openFDA authentication and API keys",
     "url": "https://open.fda.gov/apis/authentication/",
-    "why": "API key use and request limits; a key avoids the shared per-IP cap.",
+    "why": "API keys and request limits; openFDA now states a key is required, and a key avoids the shared per-IP cap.",
     "official": true
   },
   {
@@ -113,9 +113,9 @@
   },
   {
     "group": "Data APIs",
-    "title": "openFDA food adverse events (CAERS)",
+    "title": "openFDA food adverse events (HFCS)",
     "url": "https://open.fda.gov/apis/food/event/",
-    "why": "Adverse event reports for foods and dietary supplements.",
+    "why": "Adverse event reports for foods and dietary supplements (openFDA now describes this data as HFCS); reports do not prove causation.",
     "official": true
   },
   {
@@ -150,7 +150,7 @@
     "group": "Data APIs",
     "title": "USITC Harmonized Tariff Schedule",
     "url": "https://hts.usitc.gov/",
-    "why": "US import tariff lines; HS-6 is shared with destination tariffs.",
+    "why": "US import tariff lines; use for the shared HS-6 code only. US exports are classified in Schedule B.",
     "official": true
   },
   {
@@ -1137,7 +1137,7 @@
     "group": "Regulators and law",
     "title": "EUR-Lex",
     "url": "https://eur-lex.europa.eu/",
-    "why": "EU law: Dir. 2002/46/EC, Reg. 1169/2011, 1924/2006, 1925/2006, 1333/2008, 2015/2283, 2023/915.",
+    "why": "Search EU law. Key acts for supplements: Dir. 2002/46/EC; Regs. 1169/2011, 1924/2006, 1925/2006, 1333/2008, 2015/2283, 2023/915, 2022/63.",
     "official": true
   },
   {
@@ -1165,28 +1165,28 @@
     "group": "Regulators and law",
     "title": "UK FSA: food supplements",
     "url": "https://www.food.gov.uk/business-guidance/food-supplements",
-    "why": "UK rules for supplements.",
+    "why": "UK food supplement guidance; Great Britain and Northern Ireland rules differ (NI follows EU rules).",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "SAMR (China)",
     "url": "https://www.samr.gov.cn/",
-    "why": "China market regulator; registration and filing.",
+    "why": "China health food registration ('blue hat') or filing.",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "MHLW imported foods (Japan)",
     "url": "https://www.mhlw.go.jp/english/topics/importedfoods/",
-    "why": "Japan import food rules.",
+    "why": "Japan import notification for foods.",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "Consumer Affairs Agency (Japan)",
     "url": "https://www.caa.go.jp/en/",
-    "why": "Japan labelling and claims.",
+    "why": "Japan food labelling and Foods with Function Claims.",
     "official": true
   },
   {
@@ -1200,7 +1200,7 @@
     "group": "Regulators and law",
     "title": "TFDA (Taiwan)",
     "url": "https://www.fda.gov.tw/ENG/",
-    "why": "Taiwan food and drug regulator.",
+    "why": "Taiwan health food permits and food labelling.",
     "official": true
   },
   {
@@ -1214,35 +1214,35 @@
     "group": "Regulators and law",
     "title": "NPRA (Malaysia)",
     "url": "https://www.npra.gov.my/",
-    "why": "Malaysia product registration.",
+    "why": "Malaysia product registration (MAL).",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "Thai FDA (English)",
     "url": "https://en.fda.moph.go.th/",
-    "why": "Thailand regulator.",
+    "why": "Thailand product registration and FDA number.",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "Vietnam Food Administration",
     "url": "https://vfa.gov.vn/",
-    "why": "Vietnam regulator.",
+    "why": "Vietnam product declaration registration.",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "FDA Philippines",
     "url": "https://www.fda.gov.ph/",
-    "why": "Philippines regulator.",
+    "why": "Philippines product registration (CPR) and importer licence (LTO).",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "BPOM (Indonesia)",
     "url": "https://www.pom.go.id/",
-    "why": "Indonesia regulator.",
+    "why": "Indonesia product registration (ML).",
     "official": true
   },
   {
@@ -1256,21 +1256,21 @@
     "group": "Regulators and law",
     "title": "FSSAI (India)",
     "url": "https://www.fssai.gov.in/",
-    "why": "India food regulator.",
+    "why": "India Nutraceutical Regulations 2022 and importer licence.",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "Centre for Food Safety (Hong Kong)",
     "url": "https://www.cfs.gov.hk/english/",
-    "why": "Hong Kong food regulator.",
+    "why": "Hong Kong food safety; supplements are generally regulated as food.",
     "official": true
   },
   {
     "group": "Regulators and law",
     "title": "US Code (FD&C Act text)",
     "url": "https://uscode.house.gov/",
-    "why": "Statute text incl. FD&C Act section 801(e).",
+    "why": "Statute text; FD&C Act section 801(e) is 21 U.S.C. 381(e) (export of food).",
     "official": true
   },
   {
@@ -1313,6 +1313,48 @@
     "title": "HCCH Apostille Convention status table",
     "url": "https://www.hcch.net/en/instruments/conventions/status-table/?cid=41",
     "why": "Which countries accept an apostille.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "EU Dir. 2002/46/EC (food supplements)",
+    "url": "https://eur-lex.europa.eu/eli/dir/2002/46/oj",
+    "why": "Core EU food supplement law: permitted vitamin and mineral forms, labelling statements.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "EU Reg. 1333/2008 (food additives)",
+    "url": "https://eur-lex.europa.eu/eli/reg/2008/1333/oj",
+    "why": "EU additive list and conditions of use, incl. category 17 food supplements and colour warnings.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "EU Reg. 2023/915 (contaminants)",
+    "url": "https://eur-lex.europa.eu/eli/reg/2023/915/oj",
+    "why": "EU maximum levels for lead, cadmium and mercury in food supplements.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "MHLW food additives (Japan)",
+    "url": "https://www.mhlw.go.jp/english/topics/foodsafety/foodadditives/index.html",
+    "why": "Japan additive positive list; additives must be designated or on the existing list.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "21 CFR 111 (supplement cGMP)",
+    "url": "https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-111",
+    "why": "US cGMP for dietary supplements; basis for GMP certificates, batch records and CoAs.",
+    "official": true
+  },
+  {
+    "group": "Regulators and law",
+    "title": "21 CFR 1 subpart H (facility registration)",
+    "url": "https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-1/subpart-H",
+    "why": "FDA food facility registration; the number is used in export dossiers.",
     "official": true
   }
 ]

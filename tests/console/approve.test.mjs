@@ -21,13 +21,14 @@ afterAll(() => W.stop());
 beforeEach(async () => {
   W.env();
   W.gh.reset();
+  await W.clearRateLimits();
   W.setRole(ADMIN_ID, "super_admin");
   T.admin2 = W.tokens.admin2();
 });
 afterEach(() => vi.restoreAllMocks());
 
 /** A real proposal through the propose_changes tool (paths, base files, diff, hash all server-made). */
-async function propose(files, message = "docs: update guide") {
+async function propose(files, message = "Update the guide") {
   const out = await tools.runTool("propose_changes", { files, message, rationale: "Test rationale with a source." },
     { agent: "qa-engineer", actor: ACTOR, requestId: "req-propose", source: "chat", jobId: null, signal: AbortSignal.timeout(5000) });
   expect(out.ok, out.content).toBe(true);
@@ -76,7 +77,7 @@ describe("Approve: the happy path (one commit, force:false, server trailers)", (
     expect(commits).toHaveLength(1);
     expect(commits[0].sha).toBe(body.commitSha);
     expect(commits[0].modified).toEqual(["docs/guide.md"]);
-    expect(commits[0].message).toBe(`docs: update guide\n\nAgent: qa-engineer\nProposal: ${p.id}\nApproved-by: supabase-user ${ADMIN_ID}`);
+    expect(commits[0].message).toBe(`Update the guide\n\nAgent: qa-engineer\nProposal: ${p.id}\nApproved-by: supabase-user ${ADMIN_ID}`);
     const patches = ghPatches(W.gh);
     expect(patches).toHaveLength(1);
     expect(patches[0].body).toEqual({ sha: body.commitSha, force: false });
@@ -260,7 +261,7 @@ describe("stale base (SEC-APPR-09, ABUSE-24, R4 15a)", () => {
     const files = W.gh.filesOnMain();
     expect(files["docs/guide.md"]).toBe("mine\n");
     expect(files["docs/other.md"]).toBe("unrelated\n");
-    expect(W.gh.commits().map((c) => c.message.split("\n")[0])).toEqual(["other", "docs: update guide"]);
+    expect(W.gh.commits().map((c) => c.message.split("\n")[0])).toEqual(["other", "Update the guide"]);
   });
 });
 
