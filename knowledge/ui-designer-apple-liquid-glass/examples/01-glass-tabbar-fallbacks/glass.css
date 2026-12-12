@@ -1,0 +1,110 @@
+/* Liquid Glass toolbar, tab bar and sheet with accessible fallbacks.
+   Tokens: ../03-ios-tokens/tokens.css. Order matters: base glass first, fallbacks last. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body {
+  margin: 0; min-height: 100dvh;
+  font: var(--font-size-body)/1.3 var(--font-sans);
+  color: var(--color-text); background: var(--color-bg);
+}
+
+/* ---------- content layer (what scrolls under the glass) ---------- */
+.content { padding: calc(var(--toolbar-height) + var(--space-4)) var(--space-4)
+           calc(var(--tabbar-height) + var(--space-8)); }
+.content h1 { font-size: var(--font-size-title-large); margin: 0 0 var(--space-3); }
+.card { background: var(--color-surface); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-3); }
+/* Deliberately hostile backdrop bands: pure white, pure black and saturated colour sit under the glass. */
+.band { height: 120px; border-radius: var(--radius-md); margin-bottom: var(--space-3); }
+.band.white { background: #fff; } .band.black { background: #000; }
+.band.vivid { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f); }
+
+/* ---------- glass recipe ---------- */
+.glass {
+  background: rgb(var(--glass-tint) / var(--glass-alpha-bar));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+.glass--sheet { background: rgb(var(--glass-tint) / var(--glass-alpha-sheet)); }
+
+/* ---------- toolbar (top, floats over content, respects safe area) ---------- */
+.toolbar {
+  position: fixed; inset: max(var(--space-2), env(safe-area-inset-top)) var(--space-3) auto;
+  height: var(--toolbar-height); border-radius: var(--radius-capsule);
+  display: grid; grid-template-columns: var(--target-min) 1fr var(--target-min);
+  align-items: center; padding-inline: var(--space-2);
+}
+.toolbar h2 { margin: 0; text-align: center; font-size: var(--font-size-title); font-weight: 600; }
+.icon-btn { width: var(--target-min); height: var(--target-min); display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--color-text); border-radius: var(--radius-capsule); }
+
+/* ---------- tab bar (bottom, floating capsule) ---------- */
+.tabbar {
+  position: fixed; inset: auto var(--space-3) max(var(--space-3), env(safe-area-inset-bottom));
+  height: var(--tabbar-height); border-radius: var(--radius-capsule);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-1); padding: var(--space-1);
+  margin: 0; list-style: none;
+}
+.tab {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: var(--target-min); border-radius: var(--radius-capsule);
+  color: var(--color-text-muted); text-decoration: none; background: transparent; border: 0;
+  font: 500 var(--font-size-tab-label)/1 var(--font-sans);
+  transition: background-color var(--motion-fast) var(--motion-ease);
+}
+.tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Selected = capsule + colour + weight (never colour alone; capsule is a shape cue) */
+.tab[aria-current="page"] {
+  color: var(--color-primary); font-weight: 700;
+  background: color-mix(in srgb, var(--color-surface-raised) calc(var(--glass-alpha-selected) * 100%), transparent);
+}
+.tab:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; box-shadow: 0 0 0 2px var(--color-focus-halo); }
+.tab:active { transform: scale(0.97); }
+
+/* ---------- sheet (modal; tab bar is covered while it is open) ---------- */
+.sheet {
+  position: fixed; inset: auto var(--space-2) var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4);
+  border-radius: var(--radius-xl); display: none;
+}
+[data-state="sheet"] .sheet { display: block; }
+[data-state="sheet"] .tabbar { display: none; }
+.sheet .grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--color-text-muted); margin: 0 auto var(--space-3); opacity: .6; }
+.sheet .sheet-actions { display: flex; justify-content: space-between; margin-bottom: var(--space-3); }
+.sheet .sheet-actions button { min-height: var(--target-min); padding-inline: var(--space-4); border-radius: var(--radius-capsule); border: 0;
+  font: 600 var(--font-size-body) var(--font-sans); background: transparent; color: var(--color-text); }
+.sheet .sheet-actions .done { background: var(--color-primary); color: var(--color-on-primary); }
+.sheet p { margin: 0 0 var(--space-3); color: var(--color-text-muted); }
+.sheet .danger { color: var(--color-danger); font-weight: 600; }
+
+/* ---------- motion: subtle, and off when asked ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .tab { transition: none; } .tab:active { transform: none; }
+}
+
+/* ---------- FALLBACKS (keep last) ---------- */
+/* 1. Reduced transparency, increased contrast, forced colours: solid surface, no blur. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .glass, .glass--sheet {
+    background: var(--color-surface);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    border-color: var(--color-separator); box-shadow: none;
+  }
+  .tab[aria-current="page"] { background: var(--color-surface-raised); }
+}
+@media (prefers-contrast: more) {
+  .glass, .glass--sheet { border: 2px solid var(--color-text); }
+  .tab[aria-current="page"] { outline: 2px solid var(--color-text); outline-offset: -2px; }
+}
+/* 2. Forced colours: system colours only; box-shadow is forced to none by the UA, so use borders/outlines. */
+@media (forced-colors: active) {
+  .glass, .glass--sheet { border: 1px solid CanvasText; background: Canvas; }
+  .tab { color: ButtonText; }
+  .tab[aria-current="page"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .tab:focus-visible { outline: 3px solid Highlight; }
+}
+/* 3. No backdrop-filter support (either spelling): solid surface. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .glass--sheet { background: var(--color-surface); }
+}

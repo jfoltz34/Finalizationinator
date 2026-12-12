@@ -11,7 +11,7 @@ Read on: 2026-12-12
 - `use.baseURL` lets tests call `page.goto('/')`; it also applies to `page.route` and `waitForURL`.
 
 ## Projects = device matrix
-A project is a named group of tests with one configuration. The docs' device list uses `devices['Desktop Chrome']`, `devices['Mobile Safari'-style iPhone]`, `devices['Pixel 5']`. Run all, or one: `npx playwright test --project=<name>`.
+A project is a named group of tests with one configuration. The docs' device list uses `devices['Desktop Chrome']`, `devices['iPhone 12']` (project named "Mobile Safari"), `devices['Pixel 5']`. Run all, or one: `npx playwright test --project=<name>`.
 For this app (see skill `e2e-device-testing`): Desktop Chrome, `iPhone 15` (WebKit), `Pixel 7`.
 - **Check device names exist** in the installed version's registry (`deviceDescriptorsSource.json`); the docs examples name iPhone 12/13 and Pixel 5. In the sandbox, Playwright 1.66.0 accepted `iPhone 15` and `Pixel 7` (see example 01).
 - Also useful: **split by file** (a `Smoke` project with `testMatch: /.*smoke.spec.ts/`, retries 0) for the post-Approve production smoke test ([ADR-001](../../../docs/decisions.md)).

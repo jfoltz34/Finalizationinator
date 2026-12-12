@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Glass tab bar example</title>
+  <link rel="stylesheet" href="../03-ios-tokens/tokens.css">
+  <link rel="stylesheet" href="glass.css">
+</head>
+<body data-platform="ios">
+  <header class="toolbar glass">
+    <button class="icon-btn" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2>Packs</h2>
+    <button class="icon-btn" aria-label="Filter"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+  </header>
+
+  <main class="content">
+    <h1>Packs</h1>
+    <div class="band white"></div>
+    <div class="card">EU export pack: draft. Sources and last-verified dates appear here.</div>
+    <div class="band black"></div>
+    <div class="band vivid"></div>
+    <div class="card">Content scrolls under the glass; the bands above are worst-case backdrops.</div>
+  </main>
+
+  <nav aria-label="Main">
+    <ul class="tabbar glass">
+      <li style="display:contents"><a class="tab" href="#products"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/></svg>Products</a></li>
+      <li style="display:contents"><a class="tab" href="#countries"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>Countries</a></li>
+      <li style="display:contents"><a class="tab" href="#packs" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6z"/><path d="M9 12h6M9 16h6"/></svg>Packs</a></li>
+      <li style="display:contents"><a class="tab" href="#console"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10l3 2-3 2M13 14h4"/></svg>Console</a></li>
+    </ul>
+  </nav>
+
+  <section class="sheet glass glass--sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-actions"><button>Cancel</button><h3 id="sheet-title" style="margin:0;align-self:center">Approve change</h3><button class="done">Done</button></div>
+    <p>This commits straight to main and deploys production.</p>
+    <p class="danger">Discard this proposal?</p>
+  </section>
+</body>
+</html>

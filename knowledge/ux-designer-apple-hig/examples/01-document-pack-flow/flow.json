@@ -1,0 +1,68 @@
+{
+  "flow": "document-pack",
+  "tabBar": ["Products", "Countries", "Packs", "Console"],
+  "screens": [
+    {
+      "id": "products",
+      "title": "Products",
+      "root": true,
+      "voiceOverOrder": ["h1:Products", "search:Search products", "list:Products", "button:Add product", "tabbar"],
+      "primaryAction": "Add product",
+      "states": {
+        "loading": { "text": "Loading products", "announce": "status" },
+        "empty": { "text": "No products yet. Add a product to start a document pack.", "action": "Add product" },
+        "error": { "text": "Products didn't load. Check your connection, then try again.", "action": "Try again", "announce": "alert" }
+      }
+    },
+    {
+      "id": "product-detail",
+      "title": "Product details",
+      "back": "Products",
+      "voiceOverOrder": ["button:Back, Products", "h1:Product details", "group:Name, dosage form", "list:Key flags", "button:Choose destination", "tabbar"],
+      "primaryAction": "Choose destination",
+      "states": {
+        "loading": { "text": "Loading product", "announce": "status" },
+        "empty": { "text": "This product has no dosage form yet. Choose a dosage form to see its flags.", "action": "Choose dosage form" },
+        "error": { "text": "This product didn't load. Go back and open it again.", "action": "Back", "announce": "alert" }
+      }
+    },
+    {
+      "id": "destinations",
+      "title": "Destinations",
+      "back": "Product details",
+      "voiceOverOrder": ["button:Back, Product details", "h1:Destinations", "search:Search countries", "list:Countries, multi-select", "status:Selected count", "button:Continue", "tabbar"],
+      "primaryAction": "Continue",
+      "states": {
+        "loading": { "text": "Loading countries", "announce": "status" },
+        "empty": { "text": "No country matches that search. Check the spelling or clear the search.", "action": "Clear search" },
+        "error": { "text": "Countries didn't load. Try again.", "action": "Try again", "announce": "alert" },
+        "noSelection": { "text": "Choose at least one destination to continue.", "continueDisabled": true }
+      }
+    },
+    {
+      "id": "pack",
+      "title": "Document pack",
+      "back": "Destinations",
+      "voiceOverOrder": ["button:Back, Destinations", "h1:Document pack", "group:Summary, counts", "h2:Missing", "list:Missing documents", "h2:Needs verification", "list:Needs verification documents", "h2:Have", "list:Documents on file", "button:Export pack", "tabbar"],
+      "primaryAction": "Export pack",
+      "states": {
+        "loading": { "text": "Checking requirements for the destination", "announce": "status" },
+        "empty": { "text": "No rule pack for this destination yet. Ask regulatory affairs to add one.", "action": "Choose another destination" },
+        "error": { "text": "Rules for this destination didn't load. Showing the last saved version from 10 Dec.", "action": "Try again", "announce": "status" },
+        "unsigned": { "text": "Draft. A QA lead has not signed off these requirements.", "exportAllowed": true }
+      }
+    },
+    {
+      "id": "export",
+      "title": "Export",
+      "sheet": true,
+      "voiceOverOrder": ["button:Cancel", "h1:Export pack", "list:Format", "button:Export pack"],
+      "primaryAction": "Export pack",
+      "states": {
+        "loading": { "text": "Preparing the document pack", "announce": "status" },
+        "empty": { "text": "Nothing to export. Add at least one document to the pack.", "action": "Done" },
+        "error": { "text": "The document pack didn't export. Try again.", "action": "Try again", "announce": "alert" }
+      }
+    }
+  ]
+}
