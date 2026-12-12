@@ -28,7 +28,7 @@ import { tryAudit, writeAudit } from "./_lib/audit.mts";
 import { checkMessage, checkProposal, contentHash, redFlags } from "./_lib/allowlist.mts";
 import { commitToMain, commitUrl, githubConfig, toHttpError } from "./_lib/github.mts";
 import {
-  acquireCommitLock, casProposal, HASH_RE, isDiffTruncated, isExpired, LEASE_MS, loadProposal, PRP_ID_RE, releaseCommitLock, updateProposal,
+  acquireCommitLock, casProposal, HASH_RE, tryLocalLock, isDiffTruncated, isExpired, LEASE_MS, loadProposal, PRP_ID_RE, releaseCommitLock, updateProposal,
   type Proposal, type ProposalStatus,
 } from "./_lib/proposals.mts";
 
@@ -63,6 +63,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
   let actor: { userId: string; role: Role; aal: string } | null = null;
   let lease: string | null = null;      // the approvingUntil value WE wrote (step 6)
   let lockOwner: string | null = null;  // lock:commit owner token (step 8)
+  let releaseLocal: (() => void) | null = null; // W7 in-process try-lock per proposal
 
   const denied = (code: string, stage: string) =>
     tryAudit({ type: "approve_denied", requestId, route: ROUTE, actor, outcome: "denied", code, data: { proposalId: PRP_ID_RE.test(proposalId) ? proposalId : null, stage } });
@@ -103,6 +104,10 @@ export default async (req: Request, context: Context): Promise<Response> => {
     const body = parseApproveBody(await readJson(req, BODY_CAP_BYTES));
     if (!PRP_ID_RE.test(proposalId)) throw new HttpError(404, "proposal_not_found");
     const gh = await githubConfig(requestId); // before the lease, so a config error never strands a proposal
+
+    // W7: a second approve of the same proposal in this function instance is refused before it touches the store.
+    releaseLocal = tryLocalLock(`prp:${proposalId}`);
+    if (!releaseLocal) { await denied("not_pending", "local"); throw new HttpError(409, "not_pending"); }
 
     // ---- 6: load and consume (CAS → approving + lease) ----
     const loaded = await loadProposal(proposalId);
@@ -186,7 +191,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
     }
     return errorResponse(err, requestId);
   } finally {
-    if (lockOwner) await releaseCommitLock(lockOwner);
+    try { if (lockOwner) await releaseCommitLock(lockOwner); } finally { releaseLocal?.(); }
   }
 };
 

@@ -99,16 +99,37 @@ export async function updateProposal(id: string, guard: (p: Proposal) => boolean
 async function acquireLock(store: ReturnType<typeof stateStore>, k: string, ttlMs: number, now: number): Promise<string | null> {
   const owner = crypto.randomUUID();
   const value = { until: new Date(now + ttlMs).toISOString(), owner };
+  // Read-your-write (W7): a conditional write that reports success is not proof on a store whose conditional writes
+  // may not be atomic, so read the key back (strong) and own the lock only if it holds OUR owner id.
+  const confirm = async () => {
+    const back = await store.get(k, { type: "json" }) as { owner?: string } | null;
+    return back?.owner === owner ? owner : null;
+  };
   const first = await store.setJSON(k, value, { onlyIfNew: true });
-  if (first.modified) return owner;
+  if (first.modified) return confirm();
   const cur = await store.getWithMetadata(k, { type: "json" });
   if (!cur || !cur.data) {
     const again = await store.setJSON(k, value, { onlyIfNew: true });
-    return again.modified ? owner : null;
+    return again.modified ? confirm() : null;
   }
   if (Date.parse((cur.data as { until?: string }).until ?? "") > now) return null;
   const take = await store.setJSON(k, value, { onlyIfMatch: cur.etag! });
-  return take.modified ? owner : null;
+  return take.modified ? confirm() : null;
+}
+
+// ---- in-process try-lock (W7) ----
+// Concurrent requests served by the SAME function instance are refused here before they touch the store, whatever
+// the store's atomicity. Cross-instance races are left to the Blobs lock plus its read-your-write check.
+const localHeld = new Set<string>();
+/** Tests only: simulate a request served by ANOTHER instance (which would not see this instance's set). */
+export function __dropLocalLockForTests(key: string): void { localHeld.delete(key); }
+
+/** Returns a release function, or null if another request in this instance holds `key`. Never waits. */
+export function tryLocalLock(key: string): (() => void) | null {
+  if (localHeld.has(key)) return null;
+  localHeld.add(key);
+  let done = false;
+  return () => { if (!done) { done = true; localHeld.delete(key); } };
 }
 
 /**

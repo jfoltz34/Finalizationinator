@@ -3,7 +3,7 @@
 //
 // One step = at most ONE bounded Claude call plus the tool calls it asks for:
 //   gate (requireConsole again on every step: token + fresh role + aal) → `step` rate limit → id → body
-//   → strong read → finished? step_mismatch? → per-job lock (onlyIfNew, 60 s TTL, expired lock taken over)
+//   → strong read → finished? step_mismatch? → in-process try-lock (W7) → per-job Blobs lock (read back: ours?) (onlyIfNew, 60 s TTL, expired lock taken over)
 //   → strong RE-read under the lock (etag from this read) → finished? step_mismatch? again (D5-1)
 //   → cancel | budget check | Claude call under the request deadline → tools → events → save with onlyIfMatch
 //   → release the lock in finally.
@@ -17,7 +17,7 @@ import { consoleGate, deadlineSignal, errorResponse, json, readJson, requestIdOf
 import { modelIdFor } from "./_lib/models.mts";
 import { anthropicConfig, streamMessage, systemBlocks, UpstreamError, type ContentBlock, type MessageParam } from "./_lib/anthropic.mts";
 import { runTool, TOOL_DEFS, TOOL_NAMES, toolErrorCode } from "./_lib/tools.mts";
-import { acquireJobLock, casJob, JOB_ID_RE, loadJob, MAX_EVENTS, releaseJobLock, TERMINAL, type Job, type JobEvent } from "./_lib/proposals.mts";
+import { acquireJobLock, casJob, JOB_ID_RE, loadJob, MAX_EVENTS, releaseJobLock, TERMINAL, tryLocalLock, type Job, type JobEvent } from "./_lib/proposals.mts";
 import { tryAudit } from "./_lib/audit.mts";
 
 const ROUTE = "/api/jobs/:id/step";
@@ -43,6 +43,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
   const t0 = Date.now();
   const requestId = requestIdOf(context);
   let lockOwner: string | null = null;
+  let releaseLocal: (() => void) | null = null;
   let jobId = "";
   try {
     const caller = await consoleGate(req, context, { route: ROUTE, methods: ["POST"], kind: "step" });
@@ -59,6 +60,10 @@ export default async (req: Request, context: Context): Promise<Response> => {
     if (!pre) throw new HttpError(404, "job_not_found");
     check(pre.j);
 
+    // W7: in-process try-lock first (same-instance concurrency never reaches Claude, whatever the store does), then
+    // the Blobs lock, whose acquire reads the key back and owns it only if it holds our owner id (cross-instance).
+    releaseLocal = tryLocalLock(`job:${jobId}`);
+    if (!releaseLocal) throw new HttpError(409, "job_busy", { "Retry-After": "2" });
     lockOwner = await acquireJobLock(jobId);
     if (!lockOwner) throw new HttpError(409, "job_busy", { "Retry-After": "2" });
     // D5-1: re-load UNDER the lock (strong read; its etag guards the save) and re-check before any Claude call.
@@ -156,7 +161,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
     }
     return errorResponse(err, requestId);
   } finally {
-    if (lockOwner) await releaseJobLock(jobId, lockOwner);
+    try { if (lockOwner) await releaseJobLock(jobId, lockOwner); } finally { releaseLocal?.(); }
   }
 };
 

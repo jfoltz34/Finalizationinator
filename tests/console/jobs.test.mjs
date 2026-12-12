@@ -218,6 +218,7 @@ describe("POST /api/jobs/:id/step", () => {
       const u = decodeURIComponent(String(url));
       if (!paused && String(init?.method).toUpperCase() === "PUT" && u.includes(`lock/${id}`)) {
         paused = true;
+        prp.__dropLocalLockForTests(`job:${id}`); // B plays a request on ANOTHER instance (no shared in-process lock)
         bRes = await step(id, { expectStep: 0 }); // B runs to completion while A waits at its lock
       }
       return real(url, init);
@@ -245,6 +246,7 @@ describe("POST /api/jobs/:id/step", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (!paused && String(init?.method).toUpperCase() === "PUT" && decodeURIComponent(String(url)).includes(`lock/${id}`)) {
         paused = true;
+        prp.__dropLocalLockForTests(`job:${id}`);
         bRes = await step(id, { expectStep: 0 });
       }
       return real(url, init);
@@ -268,6 +270,43 @@ describe("POST /api/jobs/:id/step", () => {
     W.anth.script({ blocks: [{ type: "tool_use", name: "read_repo_file", input: { path: "docs/guide.md" } }] });
     const ok = await (await step(id2, { expectStep: 0 })).json();
     expect(ok.events[0]).not.toHaveProperty("error");
+  });
+
+  it("W7: truly concurrent steps (Promise.all, same expectStep) → exactly 1 Claude call, one step, never two proposals", async () => {
+    for (let round = 0; round < 5; round++) {
+      W.anth.reset();
+      const id = await newJob();
+      W.anth.script({ propose: { files: [{ path: "docs/guide.md", content: `# Guide\n\nRound ${round}.\n` }], message: "Update the guide", rationale: "Because." } }, { text: "never" }, { text: "never" });
+      const rs = await Promise.all(Array.from({ length: 4 }, () => step(id, { expectStep: 0 })));
+      expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
+      for (const r of rs.filter((x) => x.status !== 200)) {
+        expect(r.status).toBe(409);
+        expect(["job_busy", "step_mismatch", "job_finished"]).toContain((await r.json()).error);
+      }
+      expect(W.anth.state.requests).toHaveLength(1);
+      const { j } = await prp.loadJob(id);
+      expect(j.step).toBe(1);
+      expect(j.events.filter((e) => e.type === "proposal")).toHaveLength(1);
+    }
+  });
+
+  it("W7: the Blobs lock is owned only if a read-back shows our owner id", async () => {
+    const id = "job_01JF0000000000000000000099";
+    const real = globalThis.fetch;
+    // A store whose conditional write "succeeds" but where another writer's value is what sticks.
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(init?.method).toUpperCase() === "PUT" && decodeURIComponent(String(url)).includes(`lock/${id}`)) {
+        const other = JSON.stringify({ until: new Date(Date.now() + 60_000).toISOString(), owner: "someone-else" });
+        return real(url, { ...init, body: other });
+      }
+      return real(url, init);
+    });
+    expect(await prp.acquireJobLock(id)).toBeNull();
+    vi.restoreAllMocks();
+    await getStore({ name: "jobs", consistency: "strong" }).delete(`dev:lock/${id}`);
+    const mine = await prp.acquireJobLock(id);
+    expect(mine).toMatch(/^[0-9a-f-]{36}$/);
+    await prp.releaseJobLock(id, mine);
   });
 
   it("cancel without a Claude call", async () => {
