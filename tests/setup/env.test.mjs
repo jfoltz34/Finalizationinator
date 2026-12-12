@@ -35,7 +35,8 @@ export const TEST_ENV = Object.freeze({
 export const FORCED_KEYS = ["PORT", "URL", "SITE_URL", "CONTEXT", "SUPABASE_URL", "GITHUB_API_URL", "ANTHROPIC_BASE_URL", "ALLOW_TEST_APPROVE", "GITHUB_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_REPO"]; // the shell may hold real credentials; tests never use them
 
 export function applyTestEnv(target = process.env) {
-  for (const [k, v] of Object.entries(TEST_ENV)) if (FORCED_KEYS.includes(k) || target[k] === undefined) target[k] = v;
+  const OWN_MOCK_URLS = target.MOCKS_OWNED === "1" ? ["SUPABASE_URL", "VITE_SUPABASE_URL", "GITHUB_API_URL", "ANTHROPIC_BASE_URL"] : []; // set by tests/setup/global-mocks.mjs
+  for (const [k, v] of Object.entries(TEST_ENV)) if (!OWN_MOCK_URLS.includes(k) && (FORCED_KEYS.includes(k) || target[k] === undefined)) target[k] = v;
   return target;
 }
 

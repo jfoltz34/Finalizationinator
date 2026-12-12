@@ -1,11 +1,15 @@
-// Vitest globalSetup: start the three mocks in-process unless something already listens on their ports
-// (e.g. `node tests/mocks/start-all.mjs` is running). Tests then use TEST_ENV URLs; for token minting call
-// POST ${SUPABASE_URL}/__test/mint or import tests/mocks/tokens.mjs helpers.
+// Vitest globalSetup: start OWN mocks on random ports for every run and point the test environment at them.
+// Never reuses mocks that already listen on 54321-54323 (other sessions' runs share those and made the suite flaky).
+// Workers inherit process.env from this process, and tests/setup/env.test.mjs leaves these three URLs alone when MOCKS_OWNED=1.
 import { startAll } from "../mocks/start-all.mjs";
 
 let running;
 export async function setup() {
-  try { running = await startAll(); }
-  catch (e) { if (e?.code !== "EADDRINUSE") throw e; console.warn("[global-mocks] ports busy: assuming mocks are already running"); }
+  running = await startAll({ random: true });
+  process.env.SUPABASE_URL = running.supabase.url;
+  process.env.VITE_SUPABASE_URL = running.supabase.url;
+  process.env.ANTHROPIC_BASE_URL = running.anthropic.url;
+  process.env.GITHUB_API_URL = running.github.url;
+  process.env.MOCKS_OWNED = "1";
 }
-export async function teardown() { await running?.stop(); }
+export async function teardown() { await running?.stop(); delete process.env.MOCKS_OWNED; }
