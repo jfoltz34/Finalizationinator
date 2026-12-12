@@ -80,44 +80,31 @@ test("ABUSE-15: profile read 500 or 401 is 503 auth_unavailable; 0 or 2 rows is 
 });
 
 test("ABUSE-20/39: API responses are no-store, nosniff, carry X-Request-Id and have no CORS headers, also on errors", async ({ request }) => {
-  for (const [path, headers] of [["/api/health", {}], ["/api/me", {}], ["/api/me", authHeaders(await mintToken({ user: "user" }))], ["/api/nope", authHeaders(await mintToken({ user: "user" }))]]) {
-    const r = await request.get(path, { headers });
-    const h = r.headers();
+  for (const [path, headers] of [["/api/me", {}], ["/api/me", authHeaders(await mintToken({ user: "user" }))], ["/api/nope", authHeaders(await mintToken({ user: "user" }))]]) {
+    const h = (await request.get(path, { headers })).headers();
     expect(h["cache-control"], path).toMatch(/no-store/);
     expect(h["x-content-type-options"], path).toBe("nosniff");
-    expect(h["x-request-id"], `${path} X-Request-Id (docs/13 §2.1 as amended: every /api/* response incl. health)`).toBeTruthy();
+    expect(h["x-request-id"], `${path} X-Request-Id (docs/13 §2.1)`).toBeTruthy();
     expect(Object.keys(h).filter((k) => k.startsWith("access-control-")), path).toEqual([]);
   }
 });
 
-test("ABUSE-40: /api/health is public and says nothing about config", async ({ request }) => {
+test("ABUSE-40: GET /api/health is exactly {ok:true}, no-store, nosniff, JSON, and has NO X-Request-Id; POST is 405", async ({ request }) => {
   const r = await request.get("/api/health");
   expect(r.status()).toBe(200);
-  const body = await r.json();
-  expect(body.ok).toBe(true);
-  expect(JSON.stringify(body)).not.toMatch(/supabase|token|key|secret|127\.0\.0\.1/i);
+  expect(await r.json()).toEqual({ ok: true });
+  const h = r.headers();
+  expect(h["cache-control"]).toMatch(/no-store/);
+  expect(h["x-content-type-options"]).toBe("nosniff");
+  expect(h["content-type"]).toMatch(/application\/json/);
+  expect(h["x-request-id"]).toBeUndefined(); // docs/13 §2.1: health is the one exemption
+  expect(Object.keys(h).filter((k) => k.startsWith("access-control-"))).toEqual([]);
   expect((await request.post("/api/health", { headers: { Origin: ORIGIN, "Content-Type": "application/json" }, data: {} })).status()).toBe(405);
 });
 
 
-// FIXME: the runner caches the JWKS (<= 10 min) after the first request, so the mock's jwks-mode "error" never reaches the getUser path in a long-lived runner.
-// Cover the mapping as a function test in tests/auth (mock fetch, cold JWKS cache); keep this spec for a runner started with JWKS down.
-test.fixme("getUser fallback: 403 session_not_found maps to 401, 429 maps to 503 auth_unavailable (jwks unavailable -> auto uses getUser)", async ({ request }) => {
-  await postJson(`${SB}/__test/jwks-mode`, { mode: "error" });
-  const t = await mintToken({ user: "user" });
-  await postJson(`${SB}/__test/force`, { prefix: "/auth/v1/user", status: 403, body: { code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" }, times: 1 });
-  const gone = await request.get("/api/me", { headers: authHeaders(t) });
-  expect(gone.status()).toBe(401);
-  expect((await gone.json()).error).toBe("unauthorized");
-  await postJson(`${SB}/__test/force`, { prefix: "/auth/v1/user", status: 429, body: { code: 429, error_code: "over_request_rate_limit", msg: "rate" }, times: 1 });
-  const limited = await request.get("/api/me", { headers: authHeaders(t) });
-  expect(limited.status()).toBe(503);
-  expect((await limited.json()).error).toBe("auth_unavailable");
-  // and with the JWKS back and the session live, the same token works again
-  await postJson(`${SB}/__test/jwks-mode`, { mode: "error" });
-  expect((await request.get("/api/me", { headers: authHeaders(t) })).status()).toBe(200);
-});
-
+// The getUser fallback mapping (403 session_not_found -> 401, 429 -> 503) is covered at function level in tests/auth/getuser-fallback.test.mjs
+// (a JWKS error fails closed with 503; only an empty JWKS falls back to getUser).
 test("a signed-out session: the token still verifies by signature in jwks mode but getUser says 403 session_not_found (mock realism)", async () => {
   const t = await mintToken({ user: "user" });
   const ok = await fetch(`${SB}/auth/v1/user`, { headers: { apikey: "x", authorization: `Bearer ${t}` } });

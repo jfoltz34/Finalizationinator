@@ -88,3 +88,18 @@ test("update flow: a changed sw.js is detected without breaking control", async 
   const reg = await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); return { scope: r.scope, active: !!r.active }; });
   expect(reg.active).toBe(true);
 });
+
+test("first service-worker claim does not reload the page: a half-filled sign-up form survives", async ({ page }) => {
+  let navigations = 0;
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations += 1; });
+  await page.goto("/auth/?mode=signup");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByLabel("Email").fill("half-filled@test.local");
+  await page.getByLabel("Password").fill("Partly-typed-1");
+  // wait until the worker controls the page, without any evaluate that a reload would destroy
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 20_000 }).toBe(true);
+  await page.waitForTimeout(1500);
+  expect(navigations, "main-frame navigations").toBe(1);
+  await expect(page.getByLabel("Email")).toHaveValue("half-filled@test.local");
+  await expect(page.getByLabel("Password")).toHaveValue("Partly-typed-1");
+});
