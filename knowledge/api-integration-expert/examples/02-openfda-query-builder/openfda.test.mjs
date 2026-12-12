@@ -39,7 +39,7 @@ function mock() {
     if (req.url.includes('nomatch')) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end('{"error":{"code":"NOT_FOUND"}}'); }
     res.writeHead(200, { 'content-type': 'application/json' }); res.end(fixture);
   });
-  return new Promise((r) => s.listen(0, '127.0.0.1', () => r({ base: `http://127.0.0.1:${s.address().port}`, seen, close: () => s.closeAllConnections() })));
+  return new Promise((r) => s.listen(0, '127.0.0.1', () => r({ base: `http://127.0.0.1:${s.address().port}`, seen, close: () => { s.closeAllConnections(); s.close(); } })));
 }
 
 test('200 -> normalized results with total, source (key stripped) and fetchedAt', async () => {

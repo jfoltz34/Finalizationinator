@@ -1,0 +1,7 @@
+{
+  "name": "example-blobs-job-store",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "@netlify/blobs": "11.1.13" }
+}

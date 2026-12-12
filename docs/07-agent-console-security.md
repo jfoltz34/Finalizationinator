@@ -34,6 +34,9 @@ const DENY  = [".github/**", ".claude/**", "netlify.toml", "netlify/**", "script
 - Limits: ≤ 10 files, ≤ 200 KB per file, ≤ 500 KB total, text files only (UTF-8, no binary), JSON files must parse, rule packs must pass their JSON Schema.
 - The diff shown to the user is generated **server-side** from the stored proposal, not supplied by the model.
 
+## 4a. Deploy contexts share Blobs
+Netlify Blobs stores are site-wide: production, Deploy Previews and branch deploys see the same `jobs`, `proposals`, `audit` and `ratelimit` stores. Prefix every key with the deploy context (or use a deploy-scoped store for previews), and the approve function refuses to run outside `CONTEXT === "production"`. (Found by netlify-engineer from the official `@netlify/blobs` package, 2026-12-12.)
+
 ## 5. No secrets in the browser
 - Only functions read `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `APP_PASSWORD_HASH`, `SESSION_SECRET`, `OPENFDA_API_KEY`, `DATAWEB_TOKEN`.
 - Nothing secret uses a `VITE_`/`PUBLIC_` prefix; Netlify secret scanning stays on so a leak fails the build.

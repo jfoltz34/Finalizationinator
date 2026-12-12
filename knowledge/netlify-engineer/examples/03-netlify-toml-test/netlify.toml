@@ -1,0 +1,53 @@
+# Example netlify.toml for the Supplement Export QA PWA (static site + functions).
+# Shape follows the validators in @netlify/config 25.9.0 (see knowledge/netlify-engineer/docs/03-netlify-toml-shape.md).
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+  # functions directory defaults to netlify/functions
+
+[functions]
+  node_bundler = "esbuild"
+  # Files read at runtime (rule packs, generated agents.json) must ship with the functions.
+  included_files = ["data/rule-packs/**", "generated/agents.json"]
+
+# Pin the node version for builds (env block is a normal netlify.toml feature).
+[build.environment]
+  NODE_VERSION = "22"
+
+# SPA-style fallback for client routes, but never for /api/* or real files (force = false).
+[[redirects]]
+  from = "/app/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/console"
+  to = "/app/console"
+  status = 301
+
+# Baseline security headers on everything.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    Permissions-Policy = "camera=(self), geolocation=()"
+
+# The service worker must always be revalidated so updates are picked up.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+
+# Function responses with private data are never cached.
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"

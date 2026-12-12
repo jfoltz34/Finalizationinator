@@ -1,0 +1,14 @@
+{
+  "name": "example-function-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --skipLibCheck --allowImportingTsExtensions job-step.mts"
+  },
+  "devDependencies": {
+    "@netlify/functions": "7.0.0",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
