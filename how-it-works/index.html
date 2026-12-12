@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>How it works - Supplement Export QA</title>
+    <meta name="description" content="Architecture, roles, the Approve flow and the safety controls." />
+    <meta name="theme-color" content="#0b5394" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png" />
+    <script type="module" src="/src/pages/how-it-works/how-it-works.js"></script>
+  </head>
+  <body>
+    <div id="site-header" class="site-header"></div>
+    <main id="main" class="container prose" tabindex="-1">
+      <h1>How it works</h1>
+      <p class="lead">A QA tool for export documents, with expert agents that can propose changes. Nothing changes the live site until a person approves it.</p>
+
+      <h2>The pieces</h2>
+      <ul>
+        <li><strong>Static front end.</strong> These pages, served from Netlify's CDN. They hold no secrets.</li>
+        <li><strong>Netlify Functions.</strong> The only code that calls Claude and GitHub. Keys live in Netlify environment variables, never in the browser or the repository.</li>
+        <li><strong>Netlify Blobs.</strong> Stores agent jobs, proposals, audit events and rate-limit counters.</li>
+        <li><strong>Supabase Auth.</strong> Handles sign-in (email and password, or Google) and two-step verification. A small <code>profiles</code> table holds each person's role.</li>
+        <li><strong>GitHub.</strong> Holds the code and the rule data. An approved change becomes one commit on <code>main</code>.</li>
+      </ul>
+      <p>There are no other servers.</p>
+
+      <h2>Roles</h2>
+      <table>
+        <caption>What each role can do</caption>
+        <thead><tr><th scope="col">Role</th><th scope="col">Can do</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>user</code> (default)</th><td>Sign in and read the public pages. No Agent Console.</td></tr>
+          <tr><th scope="row"><code>super_admin</code></th><td>Chat with agents, run jobs, review proposals and click Approve, after two-step verification.</td></tr>
+        </tbody>
+      </table>
+      <p>Only the project owner can make someone a <code>super_admin</code>, directly in the database. The role is read fresh on every request. It is never taken from the sign-in token.</p>
+
+      <h2>From question to live site</h2>
+      <ol>
+        <li><strong>Ask.</strong> A super_admin chats with an agent, or starts a longer job that runs in small steps from the browser.</li>
+        <li><strong>Propose.</strong> The agent can only <em>propose</em> changes: a list of files, a message and a reason. The server checks every path against an allow-list and builds the diff itself.</li>
+        <li><strong>Review.</strong> The person reads the diff. Anything that looks risky is flagged and needs a second confirmation.</li>
+        <li><strong>Approve.</strong> The server re-checks the token, the role and two-step verification at the moment of the click. It also checks that the content has not changed and that <code>main</code> has not moved under it.</li>
+        <li><strong>Commit.</strong> One fast-forward commit goes straight to <code>main</code>. There is no pull-request stage.</li>
+        <li><strong>Redeploy.</strong> Netlify builds <code>main</code> and publishes the site. If something is wrong, roll back by publishing the previous deploy in Netlify.</li>
+      </ol>
+
+      <h2>Safety controls</h2>
+      <ul>
+        <li><strong>Agents propose, humans approve.</strong> No agent can commit.</li>
+        <li><strong>Path allow-list, enforced in code.</strong> Agents cannot change authentication, the service worker, Netlify settings, workflows, <code>package.json</code> or the console itself.</li>
+        <li><strong>Two-step verification.</strong> Console routes need a super_admin who signed in with a one-time code.</li>
+        <li><strong>The server decides.</strong> Page guards only hide screens. Every API request is checked again on the server.</li>
+        <li><strong>Strict browser policy.</strong> No inline scripts, no third-party scripts, and model output is shown as plain text, never as HTML.</li>
+        <li><strong>Limits and audit.</strong> Rate limits per user, a monthly spend cap on Claude, and an audit log that stores no email addresses, tokens or prompts.</li>
+      </ul>
+
+      <h2>Not legal advice</h2>
+      <p>Regulatory content is research, not legal advice. Every requirement carries a source and a last-verified date, and the QA lead signs it off. Unconfirmed facts are marked <strong>[verify]</strong>.</p>
+      <p><a href="/guide/">Step-by-step guide</a> &middot; <a href="/resources/">Resources</a></p>
+    </main>
+    <div id="site-footer" class="site-footer"></div>
+  </body>
+</html>

@@ -2,9 +2,18 @@
 
 **This file is the single source of truth** for the interfaces between the front end, the Netlify Functions and the tests. Tasks B2, B3, B4, B5, C1, C2 and C5 build against it; D5 checks the code against it. If the code needs a different shape, change this file first (owner: `software-architect`) and tell the other builders. Do not fork it.
 
-Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward commit to `main`), [ADR-002](decisions.md) (Netlify Free, step loop), [ADR-003](decisions.md) (fine-grained PAT), [ADR-004](decisions.md) (Supabase Auth), [ADR-005](decisions.md) (roles, RLS, super_admin + aal2 console), [ADR-006](decisions.md) (publishable key only). Security controls: [07](07-agent-console-security.md). Step loop: [08](08-long-running-agent-jobs.md). Commits: [09](09-github-commits.md). Auth flows and owner setup: `docs/11-supabase-auth.md`.
+It is aligned with the security spec [07](07-agent-console-security.md): where a row below implements a control, the control ID (`SEC-…`) is named. **If this file and docs/07 disagree on a security rule, docs/07 wins**; tell `software-architect` so this file is fixed.
 
-Version: 1 (2026-12-12). Words in `code` are exact names.
+Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward commit to `main`), [ADR-002](decisions.md) (Netlify Free, step loop), [ADR-003](decisions.md) (fine-grained PAT), [ADR-004](decisions.md) (Supabase Auth), [ADR-005](decisions.md) (roles, RLS, super_admin + aal2 console, step-up at Approve), [ADR-006](decisions.md) (publishable key only), lead decisions D1–D15 ([decisions.md](decisions.md)). Step loop: [08](08-long-running-agent-jobs.md). Commits: [09](09-github-commits.md). Auth flows and owner setup: `docs/11-supabase-auth.md`.
+
+**Version 2 (2026-12-12).** Changes from version 1, all to match docs/07 and the lead's decisions:
+- Error codes: `unauthorized` (was `unauthenticated`); new `step_up_required`, `410 expired`, `428 confirm_required`, `approve_disabled_in_context` (was `forbidden_context`), `not_pending`, `invalid`, `config_error`.
+- `contentHash` is `"sha256:<hex>"` over `{path, mode, content}` (SEC-PATH-04).
+- `/api/me` and `/api/health` bodies are narrower.
+- Blobs keys use the `${ctx}:` prefix (SEC-CTX-01); audit event names come from SEC-AUD-02.
+- Approve follows the docs/07 §9 order and requires step-up TOTP (D8).
+
+Words in `code` are exact names.
 
 ---
 
@@ -14,7 +23,7 @@ Vite 8 multi-page app, vanilla JS ES modules, output `dist/`. Shared code in `sr
 
 | URL | Entry HTML | Page code | Who can see it (UX guard only; the API is the real gate) | API calls |
 |---|---|---|---|---|
-| `/` | `index.html` | `src/pages/home/` | everyone | `GET /api/me` if signed in (for the header and super_admin shortcuts) |
+| `/` | `index.html` | `src/pages/home/` | everyone | `GET /api/me` if signed in (header state, super_admin shortcuts) |
 | `/auth/` | `auth/index.html` | `src/pages/auth/` | everyone | none (talks to Supabase through supabase-js) |
 | `/agents/` | `agents/index.html` | `src/pages/agents/` | page loads for everyone; data only for super_admin + aal2 | `/api/me` first, then the console routes |
 | `/how-it-works/` | `how-it-works/index.html` | `src/pages/how-it-works/` | everyone | none |
@@ -22,33 +31,33 @@ Vite 8 multi-page app, vanilla JS ES modules, output `dist/`. Shared code in `sr
 | `/guide/` | `guide/index.html` | `src/pages/guide/` | everyone | none |
 
 ### 1.1 Header and footer (every page, from `src/app/`)
-- **Header nav**, in this order: Home (`/`), Agents (`/agents/`), How it works (`/how-it-works/`), Resources (`/resources/`), Guide (`/guide/`). The current page link has `aria-current="page"`.
-- **Account area** in the header: signed out → "Sign in" link to `/auth/?mode=signin&next=<current path>`. Signed in → the user's email (from the supabase-js session, shown with `textContent`) and a "Sign out" button (`supabase.auth.signOut()`, then go to `/`).
+- **Header nav**, in this order: Home (`/`), Agents (`/agents/`), How it works (`/how-it-works/`), Resources (`/resources/`), Guide (`/guide/`). The current page's link has `aria-current="page"`.
+- **Account area:** signed out → "Sign in" link to `/auth/?mode=signin&next=<current page path>`. Signed in → the user's email from the supabase-js session (set with `textContent`) and a "Sign out" button (`supabase.auth.signOut()`, clear `sessionStorage`, go to `/`; SEC-AUTH-14).
 - **Footer:** the same five links, the line "Regulatory content is research, not legal advice.", and a link to the GitHub repo.
-- The Agents link is shown to everyone. A non-super_admin who opens `/agents/` sees "This page is for super_admin" and no console data is fetched.
+- The Agents link is shown to everyone. A non-super_admin who opens `/agents/` sees "This page is for super_admin", and no console data is fetched.
 
-### 1.2 `/auth/` modes (`?mode=`)
+### 1.2 `/auth/` modes (`?mode=`; SEC-AUTH-11)
 | `mode` | Purpose | supabase-js calls | Next |
 |---|---|---|---|
-| `signin` (default) | email + password; "Continue with Google" | `signInWithPassword`; `signInWithOAuth({ provider: "google", options: { redirectTo: "<origin>/auth/?mode=callback" } })` | `next` (or `/`); super_admin at `aal1` with a TOTP factor → `mfa` |
-| `signup` | create account | `signUp({ email, password, options: { emailRedirectTo: "<origin>/auth/?mode=callback" } })` | "Check your email" message (same text whether or not the address exists) |
-| `forgot` | request a reset email | `resetPasswordForEmail(email, { redirectTo: "<origin>/auth/?mode=reset" })` | same generic message every time |
-| `reset` | set a new password (arrives from the email link) | `exchangeCodeForSession(code)` if `?code=` is present, then `updateUser({ password })` | `/auth/?mode=signin` |
-| `callback` | finish Google sign-in or email confirmation | `exchangeCodeForSession(code)` | `next` (or `/`) |
-| `mfa` | enrol TOTP (QR + secret shown once) or verify | `mfa.listFactors`, `mfa.enroll({ factorType: "totp" })`, `mfa.challenge`, `mfa.verify`; `mfa.getAuthenticatorAssuranceLevel` | `next` (or `/agents/`) |
+| `signin` (default) | email + password; "Continue with Google" | `signInWithPassword`; `signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + "/auth/?mode=callback" } })` | `next` (or `/`); if `mfa.getAuthenticatorAssuranceLevel()` says `nextLevel: "aal2"` and `currentLevel: "aal1"` → `mfa` |
+| `signup` | create account | `signUp({ email, password, options: { emailRedirectTo: location.origin + "/auth/?mode=callback" } })` | message "If that address can be used, we've sent an email." |
+| `forgot` | request a reset email | `resetPasswordForEmail(email, { redirectTo: location.origin + "/auth/?mode=reset" })` | the same message |
+| `reset` | set a new password (from the email link) | `exchangeCodeForSession(code)` when `?code=` is present, then `updateUser({ password })` | `/auth/?mode=signin` |
+| `callback` | finish Google sign-in or email confirmation | `exchangeCodeForSession(code)`, then `history.replaceState` to drop `code` from the URL | `next` (or `/`) |
+| `mfa` | enrol TOTP (QR + secret) or verify | `mfa.listFactors`, `mfa.enroll({ factorType: "totp" })`, `mfa.challenge`, `mfa.verify`, `mfa.getAuthenticatorAssuranceLevel` | `next` (or `/agents/`) |
 
-- The supabase-js client is `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })` in `src/app/supabase.js`. Sessions persist in `localStorage` (supabase-js default).
-- `next` is accepted only if it is a same-origin path: it starts with `/`, does not start with `//` or `/\`, and has no scheme. Anything else becomes `/`.
-- Error text is generic: "Email or password is incorrect, or the email isn't confirmed yet." Never say whether an account exists.
-- Redirect URLs the owner adds to the Supabase allow-list (exact, no wildcards): `https://<site>/auth/?mode=callback`, `https://<site>/auth/?mode=reset`, and the same two on `http://localhost:8888` (D6: no Deploy Preview URLs).
+- Client: `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })` in `src/app/supabase.js`. Sessions persist in `localStorage` (supabase-js default).
+- **`next`** is honoured only if it exactly equals one of `/`, `/agents/`, `/how-it-works/`, `/resources/`, `/guide/`. Anything else becomes `/`. `redirectTo`/`emailRedirectTo` are always `location.origin` plus a fixed path, never built from a parameter.
+- Sign-in failure text: "Email or password is incorrect." Sign-up and reset text: "If that address can be used, we've sent an email." (no account enumeration). `error`/`error_description` from a redirect are shown with `textContent`, ≤ 200 chars.
+- Redirect URLs the owner allows in Supabase: exactly `https://<site>/auth/?mode=callback` and `https://<site>/auth/?mode=reset`, plus `http://localhost:8888/**` for dev (D6, SEC-AUTH-12).
 
 ### 1.3 `src/app/api.js` (browser → Functions)
 `api(path, { method = "GET", body, signal })`:
-1. Gets the access token from `supabase.auth.getSession()`; sends `Authorization: Bearer <access_token>`. Always sends `Accept: application/json`; for POST also `Content-Type: application/json` and `JSON.stringify(body)`. Same-origin only (paths start with `/api/`).
-2. `401` → call `supabase.auth.refreshSession()` once and retry once; still `401` → go to `/auth/?mode=signin&next=<current path>`.
-3. `403` with `error: "mfa_required"` → go to `/auth/?mode=mfa&next=<current path>`. Other `403` → show "You're not allowed to do this." (no redirect).
-4. `429` → show "Too many requests. Try again in N seconds." (N from `Retry-After`).
-5. Any other non-2xx → show a generic message plus the `requestId` from the body.
+1. Gets the access token from `supabase.auth.getSession()` and sends `Authorization: Bearer <access_token>`. Always sends `Accept: application/json`; for POST it also sends `Content-Type: application/json` and `JSON.stringify(body)`. Same-origin paths under `/api/` only.
+2. `401` → `supabase.auth.refreshSession()` once, then retry once. Still `401` → go to `/auth/?mode=signin&next=<current page path>`.
+3. `403 mfa_required` → go to `/auth/?mode=mfa&next=<current page path>`. `403 step_up_required` is returned to the caller (the Approve dialog handles it, §4.9). Any other `403` → "You're not allowed to do this." (no redirect).
+4. `429` → "Too many requests. Try again in N seconds." (N from `Retry-After`).
+5. Any other non-2xx → a generic message plus the `requestId` from the body.
 6. Never caches responses; never logs tokens.
 
 ---
@@ -56,97 +65,103 @@ Vite 8 multi-page app, vanilla JS ES modules, output `dist/`. Shared code in `sr
 ## 2. Conventions for every `/api/*` route
 
 ### 2.1 Transport
-- Same origin. Each route is one file in `netlify/functions/*.mts` with `export const config = { path: "/api/..." }`; shared code in `netlify/functions/_lib/`.
-- Request bodies are JSON (UTF-8). Every response carries `Cache-Control: no-store` and `X-Request-Id: <requestId>`.
-- `requestId` = Netlify's `context.requestId`, or `crypto.randomUUID()` when it is missing (local runner).
+- Same origin. Each route is one file in `netlify/functions/*.mts` with `export const config = { path: "/api/..." }`. Shared code lives in `netlify/functions/_lib/`.
+- Request bodies are JSON (UTF-8). Every response, including errors and SSE, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Type` and `X-Request-Id: <requestId>` (SEC-HDR-03). No `Access-Control-Allow-*` header, ever (SEC-WEB-03).
+- `requestId` = Netlify's `context.requestId`, or `crypto.randomUUID()` when that is missing (local runner).
 
 ### 2.2 Auth levels
 | Level | Meaning | Helper calls (§5) |
 |---|---|---|
-| `public` | no token needed | none |
-| `user` | any signed-in user, any AAL | `requireUser(req)` then `requireRole(user, ["user", "super_admin"])` |
-| `console` | `super_admin` and `aal2` (break-glass allowed, audited) | `requireConsole(req)` = `requireUser` + `requireRole(user, ["super_admin"], { aal: "aal2" })` |
-| `approve` | `super_admin` and `aal2`, **no break-glass**, plus a getUser call | `requireUser(req, { forceGetUser: true })` + `requireRole(user, ["super_admin"], { aal: "aal2", strictAal: true })` |
+| `public` | no token | none (`GET /api/health` only) |
+| `user` | any signed-in user with a profile row, any AAL | `requireUser(req)` → `requireRole(user, ["user", "super_admin"])` |
+| `console` | `super_admin` + `aal2`; break-glass allowed and audited | `requireConsole(req)` |
+| `approve` | `super_admin` + `aal2`, no break-glass, a getUser call, and step-up TOTP ≤ 10 min old | `requireUser(req, { forceGetUser: true })` → `requireRole(user, ["super_admin"], { aal: "aal2", strictAal: true })` → `requireStepUp(user)` |
 
 ### 2.3 Order of checks in every handler
-1. Method (`405 method_not_allowed`, header `Allow`).
-2. For POST: `Origin` must be an allowed origin (§2.5), else `403 forbidden_origin`; `Content-Type` must start with `application/json`, else `415 unsupported_media_type`.
-3. Auth (§2.2): `401` or `403`.
-4. Rate limit (§2.6): `429`.
-5. Body: `Content-Length` (or bytes read) over the route's cap → `413 payload_too_large`; not JSON → `400 invalid_json`; fails the route's schema → `400 invalid_request`. Path params that don't match their pattern → `404` (the matching `*_not_found`).
-6. Route work.
+1. Method → `405 method_not_allowed` with an `Allow` header.
+2. For POST (SEC-WEB-02): `Content-Type` starts with `application/json` (else `415 unsupported_media_type`); `Sec-Fetch-Site` absent or `same-origin`, and `Origin` present, not `null` and equal to the expected origin (§2.5), else `403 forbidden_origin`.
+3. Config check (SEC-ENV-02..05): bad or forbidden config → `503 config_error`.
+4. Per-IP `authfail` limit already exceeded → `429` (before any token work; SEC-RL-01).
+5. Auth (§2.2): `401` / `403`.
+6. Per-user rate limit (§2.6) → `429`.
+7. Body: over the route's byte cap → `413 payload_too_large`; not JSON → `400 invalid_json`; fails the route's schema → `400 invalid_request`. A path parameter that doesn't match its pattern → the route's `404`.
+8. Route work.
 
-### 2.4 Error body
-Every non-2xx response that is not the SSE stream itself is:
+### 2.4 Error body and codes
+Every non-2xx JSON response is:
 ```json
 { "error": "<code>", "requestId": "<requestId>" }
 ```
-- `error` is a code from the table below, never free text. No `message`, stack trace, upstream body, env value or token.
-- Only these extra fields are allowed: `currentStep` (integer, with `step_mismatch`), `path` (the first rejected repo path, with `path_not_allowed` and `validation_failed`).
-- `429` and retryable `409`/`502`/`503`/`504` responses send `Retry-After: <seconds>`.
-- Implemented once as `toResponse(err, requestId)` in `_lib/auth.mts` (§5).
+- `error` is a code from the table, never free text. Never a `message`, stack trace, upstream body, env value or token (SEC-ENV-06).
+- The only extra fields allowed: `currentStep` (integer, with `step_mismatch`) and `path` (the first rejected repo path, truncated to 80 chars, with `invalid`).
+- `429` and the retryable `409`/`502`/`503`/`504` responses send `Retry-After: <seconds>`.
+- Implemented once: `toResponse(err, requestId)` in `_lib/auth.mts` (§5).
 
-| Status | `error` code | When | Retry? |
+| Status | `error` | When | Control |
 |---|---|---|---|
-| 400 | `invalid_json` | body isn't JSON | no |
-| 400 | `invalid_request` | body or query fails the route's schema | no |
-| 401 | `unauthenticated` | no `Authorization: Bearer`, malformed, bad signature, wrong `iss`/`aud`, expired, or getUser says invalid | after refresh, once |
-| 403 | `forbidden_origin` | POST `Origin` missing or not allowed | no |
-| 403 | `forbidden_role` | role not in the route's list (includes "no profile row") | no |
-| 403 | `mfa_required` | role OK but `aal` is not `aal2` (console, approve) | after `/auth/?mode=mfa` |
-| 403 | `forbidden_context` | Approve outside production without the test switch (L-12) | no |
-| 404 | `not_found` | unknown route | no |
-| 404 | `agent_not_found` | `:name` isn't in `agents.json` or fails `^[a-z0-9]+(-[a-z0-9]+)*$` | no |
-| 404 | `job_not_found` | bad `job_` id or no record | no |
-| 404 | `proposal_not_found` | bad `prp_` id or no record | no |
-| 405 | `method_not_allowed` | wrong method | no |
-| 409 | `step_mismatch` | `job.step !== expectStep` (body has `currentStep`) | resync with `GET /api/jobs/:id` |
-| 409 | `job_busy` | another request holds the job lock, or the job changed during the step | yes, `Retry-After` |
-| 409 | `job_finished` | job is `waiting_approval`, `done`, `failed` or `cancelled` | no |
-| 409 | `proposal_not_pending` | approve/reject on a proposal that isn't `pending` | no |
-| 409 | `proposal_expired` | proposal older than 24 h | no |
-| 409 | `hash_mismatch` | the `contentHash` sent ≠ the hash recomputed from the stored files | no (reload the proposal) |
-| 409 | `stale` | `main` moved and a touched file changed since `baseCommit`; proposal is now `stale` | no (ask the agent to re-propose) |
-| 409 | `commit_busy` | another approve holds the commit lock | yes, `Retry-After` |
-| 413 | `payload_too_large` | body over the route's cap | no |
-| 415 | `unsupported_media_type` | POST without `application/json` | no |
-| 422 | `path_not_allowed` | a path fails normalisation, is denied, or isn't allowed (body has `path`) | no |
-| 422 | `validation_failed` | file count/size limits, not UTF-8 text, JSON doesn't parse, or a rule pack fails its schema (body may have `path`) | no |
-| 422 | `confirmation_required` | proposal has red flags and the body lacks `"confirmRedFlags": true` | after the second confirmation |
-| 429 | `rate_limited` | per-user (or per-IP) limit hit | yes, `Retry-After` |
-| 500 | `internal` | anything unexpected | once |
-| 502 | `upstream_error` | Claude, GitHub or Supabase answered with an error | yes, backoff, max 3 |
-| 502 | `github_auth_failed` | GitHub answered 401 (UI says "GitHub token expired or invalid; ask the owner to rotate it", ADR-003) | no |
-| 503 | `not_configured` | a required env var for this route is missing (e.g. `SUPABASE_URL`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`) | no |
-| 503 | `auth_unavailable` | JWKS, getUser or the profile read timed out or failed (fail closed) | yes |
-| 504 | `upstream_timeout` | an upstream `AbortSignal.timeout` fired | yes, backoff, max 3 |
+| 400 | `invalid_json` | body isn't JSON | — |
+| 400 | `invalid_request` | body or query fails the route's schema | — |
+| 401 | `unauthorized` | no/malformed Bearer, bad signature, wrong `iss`/`aud`/`role` claim, expired, getUser rejects, or PostgREST answers 401 | SEC-AUTH-01..06 |
+| 403 | `forbidden_origin` | POST `Origin`/`Sec-Fetch-Site` check fails | SEC-WEB-02 |
+| 403 | `forbidden_role` | role not allowed, **or** the profile read returns 0 rows, 2+ rows or an unknown role | SEC-AUTH-06, -07 |
+| 403 | `mfa_required` | role OK, `aal` ≠ `aal2` | SEC-AUTH-08 |
+| 403 | `step_up_required` | Approve without a `totp` `amr` entry ≤ 10 min old | SEC-APPR-04 |
+| 403 | `approve_disabled_in_context` | Approve outside production without the test switch | SEC-CTX-02 |
+| 404 | `not_found` | unknown `/api/*` route | — |
+| 404 | `agent_not_found` | `:name` not in `agents.json` or fails its pattern | — |
+| 404 | `job_not_found` | bad `job_` id or no record | — |
+| 404 | `proposal_not_found` | bad `prp_` id or no record | — |
+| 405 | `method_not_allowed` | wrong method | — |
+| 409 | `step_mismatch` | `job.step !== expectStep` (body has `currentStep`) | — |
+| 409 | `job_busy` | job lock held, or the job changed during the step | — |
+| 409 | `job_finished` | job is `waiting_approval`, `done`, `failed` or `cancelled` | — |
+| 409 | `not_pending` | approve/reject on a proposal that isn't `pending` (includes a parallel approve) | SEC-APPR-06 |
+| 409 | `hash_mismatch` | body `contentHash` ≠ hash recomputed from storage | SEC-APPR-07 |
+| 409 | `stale` | `main` moved and a touched file changed; proposal is now `stale` | SEC-APPR-09 |
+| 409 | `commit_busy` | another approve holds `lock:commit` | SEC-APPR-08 |
+| 410 | `expired` | proposal older than 24 h | SEC-APPR-06 |
+| 413 | `payload_too_large` | body over the route's cap | — |
+| 415 | `unsupported_media_type` | POST not `application/json` | SEC-WEB-02 |
+| 422 | `invalid` | stored proposal fails `checkProposal` at approve time (path or limits; body may have `path`) | SEC-APPR-07, SEC-PATH-01..03 |
+| 428 | `confirm_required` | red flags present and the body lacks `"confirmRedFlags": true` | SEC-APPR-07 |
+| 429 | `rate_limited` | a limit in §2.6 | SEC-RL-01, -02 |
+| 500 | `internal` | anything unexpected | — |
+| 502 | `upstream_error` | Claude, GitHub or Supabase answered with an error | — |
+| 502 | `github_auth_failed` | GitHub answered 401 (UI: "GitHub token expired or invalid; ask the owner to rotate it") | SEC-GH-03 |
+| 503 | `config_error` | missing required env, invalid `SUPABASE_JWT_VERIFY`, production `SUPABASE_URL` not the pinned host, a forbidden env name set, non-loopback override outside production | SEC-AUTH-05, SEC-ENV-03..05 |
+| 503 | `auth_unavailable` | JWKS (incl. empty JWKS in `jwks` mode), getUser or the profile read failed or timed out (fail closed) | SEC-AUTH-05, -06 |
+| 503 | `audit_unavailable` | the `approve_attempt` audit write failed; no commit | SEC-AUD-03 |
+| 504 | `upstream_timeout` | an upstream `AbortSignal.timeout` fired | — |
 
-### 2.5 Allowed origins (POST `Origin` check)
-- Always: the origin of Netlify's `URL` env var.
-- When `CONTEXT !== "production"` only: also the origin of `DEPLOY_PRIME_URL` (if set) and `http://localhost:8888`.
-- Compare the full origin string (scheme + host + port). A missing `Origin` on a POST is rejected.
+### 2.5 Expected origin (SEC-WEB-02)
+- Production: the origin of `URL`. Other contexts: the origin of `DEPLOY_PRIME_URL`, falling back to `URL` **[verify Netlify var semantics]**. Never the `Host` header.
+- Local runs set `URL=http://localhost:8888`.
+- Compare the full origin string (scheme, host, port).
 
-### 2.6 Rate limits (Blobs counters, fixed 1-hour windows, keyed by user id)
-| Bucket | Routes | Limit |
+### 2.6 Rate limits (SEC-RL; Blobs fixed windows)
+Key `${ctx}:rl:<kind>:<subject>:<windowStart>` in store `ratelimit`. Subject = user id (JWT `sub`), or `context.ip` for `authfail` **[verify]**.
+
+| Kind | Routes | Limit (start values) |
 |---|---|---|
-| `read` | `GET /api/me`, `/api/agents`, `/api/jobs/:id`, `/api/proposals/:id`, `/api/audit` | 600 / hour |
-| `chat` | `POST /api/agents/:name/chat` | 30 / hour |
-| `job_create` | `POST /api/agents/:name/jobs` | 10 / hour; and at most 3 jobs in `queued` or `running` per user |
-| `job_step` | `POST /api/jobs/:id/step` | 240 / hour |
-| `approve` | `POST /api/proposals/:id/approve` | 10 / hour |
-| `reject` | `POST /api/proposals/:id/reject` | 30 / hour |
-| `auth_fail` | any route that ends in `401`, counted **per IP** (Netlify `context.ip`) | 60 / 10 min, then `429` before any token work |
+| `authfail` | any gated route ending in 401, per IP | 30 / 10 min |
+| `read` | `GET /api/me`, `/api/agents`, `/api/jobs/:id`, `/api/proposals/:id`, `/api/audit` | 300 / hour per user |
+| `chat` | `POST /api/agents/:name/chat` | 30 / hour per user |
+| `jobs` | `POST /api/agents/:name/jobs` | 10 / hour per user; at most **3** jobs `queued`/`running` across all users |
+| `step` | `POST /api/jobs/:id/step` | ≤ 20 steps and the token budget per job; 240 / hour per user as a flood guard |
+| `approve` | `POST /api/proposals/:id/approve` | 10 / hour per user |
+| `reject` | `POST /api/proposals/:id/reject` | 30 / hour per user |
 
-Starting values; tune in `_lib/ratelimit.mts`. Monthly Claude spend is capped in the Claude Console (D11).
+The monthly Claude spend is capped in the Claude Console (D15, SEC-RL-03).
 
 ### 2.7 IDs and names
 | Thing | Pattern |
 |---|---|
-| user id | the JWT `sub`, a UUID (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`) |
+| user id | JWT `sub`, UUID `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` |
 | agent name | `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤ 64 chars |
 | job id | `^job_[0-9A-HJKMNP-TV-Z]{26}$` (`job_` + ULID) |
-| proposal id | `^prp_[0-9A-HJKMNP-TV-Z]{26}$` (`prp_` + ULID) |
+| proposal id | `^prp_[0-9A-HJKMNP-TV-Z]{26}$` (`prp_` + ULID; a subset of docs/07's `^prp_[A-Za-z0-9_-]{8,64}$`) |
 | git SHA | `^[0-9a-f]{40}$` |
+| `contentHash` | `^sha256:[0-9a-f]{64}$` |
 | timestamps | ISO 8601 UTC with milliseconds, e.g. `2026-12-12T15:04:05.000Z` |
 
 ---
@@ -167,41 +182,32 @@ Starting values; tune in `_lib/ratelimit.mts`. Monthly Claude spend is capped in
 | POST | `/api/proposals/:id/reject` | `proposal-reject.mts` | console | C1 |
 | GET | `/api/audit` | `audit-list.mts` | console | C1 |
 
-There is no `/api/auth/*` route ([ADR-004](decisions.md)). Unknown `/api/*` paths return `404 not_found` in the error body shape.
+There is no `/api/auth/*` route (ADR-004). Unknown `/api/*` paths return `404 not_found`.
 
 ---
 
 ## 4. Routes in detail
 
-### 4.1 `GET /api/health` (public)
-No auth, no rate limit, no Blobs or upstream call.
+### 4.1 `GET /api/health` (public; SEC-AUTH-07, ABUSE-40)
+No auth, no rate limit, no Blobs or upstream call. Body exactly:
 ```json
-{ "ok": true, "commit": "dc0929a", "context": "production" }
+{ "ok": true }
 ```
-- `commit`: first 7 chars of `COMMIT_REF`, or `null`. `context`: `CONTEXT`, or `"dev"`.
-- Never reports which env vars are set.
+Nothing about config, versions, commit or env.
 
-### 4.2 `GET /api/me` (user)
+### 4.2 `GET /api/me` (user; SEC-AUTH-07)
+Body exactly:
 ```json
-{
-  "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60",
-  "email": "lead@example.com",
-  "role": "super_admin",
-  "aal": "aal1",
-  "mfaRequired": true,
-  "consoleAccess": false
-}
+{ "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60", "role": "super_admin", "aal": "aal1", "mfaRequired": true }
 ```
-| Field | Type | Meaning |
-|---|---|---|
-| `userId` | string (UUID) | JWT `sub` |
-| `email` | string or `null` | from the verified claims or getUser; shown only to this user |
-| `role` | `"user"` \| `"super_admin"` | fresh `profiles.role` read; `"user"` if there is no row |
-| `aal` | `"aal1"` \| `"aal2"` | from the verified token |
-| `mfaRequired` | boolean | `role === "super_admin" && REQUIRE_AAL2 !== "false" && aal !== "aal2"` |
-| `consoleAccess` | boolean | `role === "super_admin" && (aal === "aal2" \|\| REQUIRE_AAL2 === "false")` |
+| Field | Meaning |
+|---|---|
+| `userId` | JWT `sub` |
+| `role` | `"user"` or `"super_admin"`, a fresh `profiles` read. No profile row → `403 forbidden_role` (fail closed, SEC-AUTH-06) |
+| `aal` | `"aal1"` or `"aal2"` from the verified token (missing = `aal1`) |
+| `mfaRequired` | `role === "super_admin" && REQUIRE_AAL2 !== "false" && aal !== "aal2"` |
 
-The UI uses `consoleAccess` and `mfaRequired` for page guards (UX only). A `user` gets `200` here, never `403`.
+The UI derives console access as `role === "super_admin" && !mfaRequired`. The email shown in the header comes from the supabase-js session, not from this route.
 
 ### 4.3 `GET /api/agents` (console)
 ```json
@@ -229,23 +235,25 @@ The UI uses `consoleAccess` and `mfaRequired` for page guards (UX only). A `user
 }
 ```
 - One item per `.claude/agents/*.md`, sorted by `name`. Built by `scripts/build-agents.mjs` into `netlify/functions/_generated/agents.json` (gitignored) and imported statically.
-- `model` ∈ `opus | sonnet | haiku`; `modelId` from `_lib/models.mts` (`opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`, `haiku` → `claude-haiku-5-5`). Any other value fails the build.
-- `personality` falls back to `description` when the front matter has none. `color` is the front-matter value or `null`.
-- `knowledge.files[].status`: `included` (whole file in the prompt) or `truncated` (cut at the 200 KB per-agent cap; files after the cut are listed as `truncated` with the bytes they would have added). Only text files are listed (L-3 rules).
-- **Never** returns the agent body, skill bodies or knowledge text. The system prompt stays server-side.
+- `model` ∈ `opus | sonnet | haiku`; `modelId` from `_lib/models.mts` (`opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`, `haiku` → `claude-haiku-5-5`). Any other value fails the build (SEC-AI-06).
+- `personality` falls back to `description`; `color` is the front-matter value or `null`.
+- `knowledge.files[].status`: `included` (whole file in the prompt) or `truncated` (cut at, or past, the 200 KB per-agent cap). Only text files are listed (L-3).
+- **Never** returns the agent body, skill bodies or knowledge text.
 
 ### 4.4 `POST /api/agents/:name/chat` (console, streaming)
 Request (cap 256 KB):
 ```json
 { "messages": [
     { "role": "user", "content": "Does the JP pack cover gelatin?" },
-    { "role": "assistant", "content": "It doesn't yet…" },
+    { "role": "assistant", "content": "It doesn't yet." },
     { "role": "user", "content": "Draft the requirement." }
 ] }
 ```
-- `messages`: 1–40 items, alternating, first and last `role: "user"`; `content` is a plain string, 1–20 000 chars. No other fields, no content blocks (the browser can't inject `tool_use` or `system`). History lives in the browser's `sessionStorage`.
+- `messages`: 1–40 items, first and last `role: "user"`, `role` ∈ `user | assistant` only.
+- `content` is a string of 1–20 000 chars, or an array from which the server keeps only `{ "type": "text", "text": string }` blocks; every other block (`tool_use`, `tool_result`, `image`, …) is **dropped** (SEC-AI-05, ABUSE-35). A message left empty is dropped.
+- History lives in the browser's `sessionStorage` (SEC-WEB-06).
 
-Response `200`, `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-store`, `X-Request-Id`. Errors found **before** the stream starts (auth, rate limit, body, unknown agent, missing key) are normal JSON errors (§2.4). After that, everything is an SSE event:
+Response `200`, `Content-Type: text/event-stream; charset=utf-8`. Errors found before the stream starts are JSON errors (§2.4). After that, every message is an SSE event:
 ```
 event: <type>
 data: <one line of JSON>
@@ -255,39 +263,36 @@ data: <one line of JSON>
 |---|---|---|
 | `text` | `{ "delta": "…" }` | append to the current assistant message |
 | `tool_use` | `{ "name": "read_repo_file", "summary": "data/rules/jp.json", "ok": true }` | sent after the server ran a tool; `summary` is server-made (a path, or `"3 files"`), never raw tool input |
-| `proposal` | `{ "proposalId": "prp_…", "files": 2, "message": "rules(jp): add gelatin BSE requirement" }` | the UI shows a "Review proposal" link → `GET /api/proposals/:id` |
+| `proposal` | `{ "proposalId": "prp_…", "files": 2, "message": "rules(jp): add gelatin BSE requirement" }` | UI shows "Review proposal" → `GET /api/proposals/:id` |
 | `error` | `{ "error": "upstream_error", "requestId": "…" }` | terminal; codes from §2.4 |
 | `done` | `{ "stopReason": "end_turn", "usage": { "inputTokens": 0, "outputTokens": 0, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0 }, "requestId": "…" }` | terminal |
 
 - Exactly one terminal event (`done` or `error`), then the stream closes. `stopReason` ∈ `end_turn | max_tokens | tool_limit | refusal`.
 - Lines starting with `:` are keep-alive comments (`: ping`); clients ignore them.
-- The client's Stop button aborts the fetch; the function passes `req.signal` to the upstream fetch so Claude stops too.
-- Server behaviour (informative; owner B3): one Messages API stream per Claude call; system = agent body + skills + knowledge as one text block with `cache_control: { type: "ephemeral" }`; tools `read_repo_file` and `propose_changes` (L-9, §4.11) with `tool_choice` `auto` (forced tool choice is rejected by the current models); at most **4 tool iterations** per request, then `stopReason: "tool_limit"`; within one request, assistant `content` (including `thinking` blocks) is passed back unchanged when the loop continues; the browser never sees Claude's raw stream. Audit `chat.start` and `chat.end` (§6.3).
+- The Stop button aborts the fetch; the function passes `req.signal` to the upstream fetch.
+- Server behaviour (informative; owner B3):
+  - One Messages API stream per Claude call. The system prompt (agent body + skills + knowledge) is one text block with `cache_control: { type: "ephemeral" }`.
+  - Tools are `read_repo_file` and `propose_changes` (§4.11) with `tool_choice: { type: "auto" }`; the current models reject forced tool choice.
+  - At most **4 tool iterations** per request, then `stopReason: "tool_limit"`.
+  - Inside one request, the assistant `content` (including `thinking` blocks) is passed back unchanged.
+  - The browser never sees Claude's raw stream.
+  - Audit `chat_start` (agent, model).
 
 ### 4.5 `POST /api/agents/:name/jobs` (console)
-Headers: optional `Idempotency-Key` (1–64 chars, `^[A-Za-z0-9_-]+$`). Request (cap 32 KB):
+Header: optional `Idempotency-Key` (1–64 chars, `^[A-Za-z0-9_-]+$`). Request (cap 32 KB):
 ```json
 { "task": "Check the JP rule pack for gelatin and propose missing requirements." }
 ```
-`task`: 1–8000 chars.
-
-`201` (new job) or `200` (same `Idempotency-Key` from the same user within 24 h; returns the existing job):
+`task`: 1–8000 chars. Response `201` (new job), or `200` when the same user repeats the same `Idempotency-Key` within 24 h (the existing job is returned):
 ```json
 { "jobId": "job_01JF0000000000000000000000", "status": "queued", "step": 0 }
 ```
 
 ### 4.6 `POST /api/jobs/:id/step` (console)
-Request (cap 1 KB):
-```json
-{ "expectStep": 3 }
-```
-or, to cancel without a Claude call:
-```json
-{ "expectStep": 3, "cancel": true }
-```
-- `expectStep`: integer 0–20, the job's `step` as the client last saw it. `cancel`: optional `true`.
-- Any super_admin may step any job; the lock stops two tabs or people from stepping at once.
-- Every step re-runs `requireConsole` (token + fresh role + aal), so a demoted admin's job stops on the next step.
+Request (cap 1 KB): `{ "expectStep": 3 }`, or, to cancel without a Claude call, `{ "expectStep": 3, "cancel": true }`.
+- `expectStep`: integer 0–20, the job's `step` as the client last saw it.
+- Any super_admin may step any job; the job lock serialises them.
+- Every step runs `requireConsole` again (token + fresh role + aal).
 
 `200`:
 ```json
@@ -303,16 +308,22 @@ or, to cancel without a Claude call:
   "budget": { "stepsLeft": 16, "tokensLeft": 151200 }
 }
 ```
-- `status` ∈ `running | waiting_approval | done | failed | cancelled`. `done` is `false` only when `status` is `running`.
-- `waiting_approval` always has `proposalId`; the client stops looping and opens the proposal.
-- `events` are only the events this step added; `seq` continues the job's sequence.
-- The step that reaches 20 steps or the token budget returns `status: "failed"` with an event `{ "type": "error", "text": "budget_exhausted" }`.
+- `status` ∈ `running | waiting_approval | done | failed | cancelled`. `done` is `false` only when `status` is `running`. `waiting_approval` always carries `proposalId`.
+- `events` holds only this step's events; `seq` continues the job's sequence.
+- Hitting 20 steps or the token budget → `status: "failed"` with an event `{ "type": "error", "text": "budget_exhausted" }`.
 - Errors: `step_mismatch` (with `currentStep`), `job_busy` (`Retry-After`), `job_finished`, plus the common ones.
-- Client loop: call again immediately while `status === "running"`; on `job_busy`/`429`/`502`/`504` back off (1 s, 2 s, 4 s, max 3 tries); on `visibilitychange` → visible, `GET /api/jobs/:id` then resume.
-- Server algorithm: [knowledge/software-architect/examples/03-step-endpoint-contract/CONTRACT.md](../knowledge/software-architect/examples/03-step-endpoint-contract/CONTRACT.md) (strong-consistency read with ETag, lock with `onlyIfNew`, one bounded Claude call, save with `onlyIfMatch`, release in `finally`). Keep each step well under 10 s (ADR-002, `netlify-functions` skill).
+- Client loop: call again at once while `running`. On `job_busy`, `429`, `502` or `504`, back off 1 s, 2 s, 4 s (max 3 tries). On `visibilitychange` → visible, `GET /api/jobs/:id` and resume.
+- Server algorithm: [knowledge/software-architect/examples/03-step-endpoint-contract/CONTRACT.md](../knowledge/software-architect/examples/03-step-endpoint-contract/CONTRACT.md):
+  1. strong read with an ETag;
+  2. take the lock with `onlyIfNew`;
+  3. make one bounded Claude call;
+  4. save with `onlyIfMatch`;
+  5. release the lock in `finally`.
+
+  Keep each step well under 10 s (ADR-002). The error envelope in that example is superseded by §2.4.
 
 ### 4.7 `GET /api/jobs/:id?after=<seq>` (console)
-`after`: optional integer ≥ -1 (default -1 = from the start). Returns at most 200 events after it.
+`after`: optional integer ≥ -1 (default -1). Returns at most 200 events after it.
 ```json
 {
   "job": {
@@ -323,11 +334,11 @@ or, to cancel without a Claude call:
     "step": 5,
     "createdAt": "2026-12-12T15:00:00.000Z",
     "updatedAt": "2026-12-12T15:04:30.000Z",
-    "createdBy": { "userId": "5d0c1c3e-…", "role": "super_admin" },
+    "createdBy": { "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60", "role": "super_admin" },
     "proposalId": "prp_01JF0000000000000000000000",
     "budget": { "stepsLeft": 15, "tokensLeft": 140000 }
   },
-  "events": [ { "seq": 9, "type": "proposal", "at": "…", "text": "Proposed 1 file", "proposalId": "prp_…" } ],
+  "events": [ { "seq": 9, "type": "proposal", "at": "2026-12-12T15:04:30.000Z", "text": "Proposed 1 file", "proposalId": "prp_01JF0000000000000000000000" } ],
   "nextSeq": 10
 }
 ```
@@ -345,23 +356,25 @@ or, to cancel without a Claude call:
     "branch": "main",
     "baseCommit": "e119e57c0d4b6e3e6f7b2c1a9d8e7f6a5b4c3d2e",
     "message": "rules(jp): add gelatin BSE requirement",
-    "rationale": "MHLW notice … (source URL)",
+    "rationale": "MHLW notice (source URL)",
     "status": "pending",
-    "contentHash": "3f2a…64 hex…",
+    "contentHash": "sha256:3f2a0000000000000000000000000000000000000000000000000000000000aa",
     "createdAt": "2026-12-12T15:04:30.000Z",
     "expiresAt": "2026-12-13T15:04:30.000Z",
-    "createdBy": { "userId": "5d0c1c3e-…", "role": "super_admin" },
+    "createdBy": { "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60", "role": "super_admin" },
+    "executable": false,
+    "stepUpRequired": true,
+    "redFlags": [],
     "files": [
       {
         "path": "data/rules/jp.json",
         "action": "update",
         "bytes": 18211,
         "allowed": true,
-        "kind": "content",
-        "diff": { "unified": "--- a/data/rules/jp.json\n+++ b/data/rules/jp.json\n@@ -40,6 +40,14 @@\n …", "added": 8, "removed": 0, "truncated": false }
+        "executable": false,
+        "diff": { "unified": "--- a/data/rules/jp.json\n+++ b/data/rules/jp.json\n@@ -40,6 +40,14 @@\n", "added": 8, "removed": 0, "truncated": false }
       }
     ],
-    "redFlags": [],
     "approvedBy": null,
     "commitSha": null,
     "commitUrl": null,
@@ -370,35 +383,47 @@ or, to cancel without a Claude call:
   }
 }
 ```
-- `diff` is generated **server-side** at proposal time from the base file at `baseCommit` and the stored content (never from the model). The UI renders it with `textContent` and `+`/`−` markers. `diff.unified` is capped at 200 KB (`truncated: true` beyond).
-- `kind`: `executable` for `src/**` and `public/**`, `content` for `data/**`, `docs/**`, `tests/**` ([07 §7](07-agent-console-security.md)).
-- `redFlags`: `[{ "path": "src/x.js", "rule": "external_script" }]`, `rule` ∈ `external_script | eval | foreign_fetch | base64_blob | secret_like`.
-- `allowed` is the allow-list verdict recomputed on every GET.
-- The response does **not** include the full new file contents (only the diff).
-- The Approve dialog text: "Commit N files to main in `<repo>` and redeploy the live site."
+- `diff` is generated **server-side** from the base file at `baseCommit` and the stored content, never by the model (SEC-AI-04). The UI renders it with `textContent` and `+`/`−` markers. `diff.unified` is capped at 200 KB (`truncated: true` beyond that).
+- `executable` (per file and overall) = `isExecutablePath` from `_lib/allowlist.mts` (SEC-PATH-07). The UI shows "Executable change: runs in every visitor's browser".
+- `redFlags`: the string codes returned by `redFlags(files)` in `_lib/allowlist.mts` (SEC-PATH-06). Non-empty means a second confirmation and a "security review" badge.
+- `allowed` is `checkPath` recomputed on every GET.
+- `stepUpRequired` is always `true` (D8: step-up on every Approve).
+- `status` ∈ `pending | approving | committed | rejected | stale | failed`.
+- The full new file contents are **not** returned (only the diff).
+- Approve dialog text: "Commit N files to main in `<repo>` and redeploy the live site." It also asks for a fresh 6-digit authenticator code (§4.9).
 
-### 4.9 `POST /api/proposals/:id/approve` (approve)
+### 4.9 `POST /api/proposals/:id/approve` (approve; docs/07 §9)
 Request (cap 1 KB):
 ```json
-{ "contentHash": "3f2a…64 hex…", "confirmRedFlags": true }
+{ "contentHash": "sha256:3f2a0000000000000000000000000000000000000000000000000000000000aa", "confirmRedFlags": true }
 ```
-`contentHash` required (`^[0-9a-f]{64}$`); `confirmRedFlags` required as `true` when the proposal has red flags, otherwise optional.
+`contentHash` required. `confirmRedFlags` is required as `true` when the proposal has red flags, otherwise optional.
 
-Server order (stop at the first failure):
-1. Method, Origin, content type (§2.3).
-2. `requireUser(req, { forceGetUser: true })` → `401`.
-3. `requireRole(user, ["super_admin"], { aal: "aal2", strictAal: true })` → `403 forbidden_role` / `mfa_required`. The role is read fresh; `REQUIRE_AAL2=false` does **not** apply here.
-4. Context gate (L-12): allowed if `CONTEXT === "production"`, or if `CONTEXT !== "production"` **and** `ALLOW_TEST_APPROVE === "1"` **and** `GITHUB_API_URL` is set. Else `403 forbidden_context`.
-5. Rate limit `approve` → `429`. Body schema → `400`.
-6. Load the proposal (strong) → `404`; `status === "pending"` → else `409 proposal_not_pending`; `now < expiresAt` → else `409 proposal_expired`.
-7. Recompute `contentHash` from the stored files (§6.2); it must equal the stored hash **and** the body's → else `409 hash_mismatch`.
-8. Re-check every path against the allow-list and the limits ([07 §4](07-agent-console-security.md)) → `422 path_not_allowed` / `validation_failed`.
-9. Red flags present and no `confirmRedFlags: true` → `422 confirmation_required`.
-10. Take the commit lock (`onlyIfNew`, 60 s TTL) → else `409 commit_busy`.
-11. GitHub (Git Database API, [09 Option B](09-github-commits.md)): read `main` HEAD. If HEAD ≠ `baseCommit` and any touched file's blob differs from its `beforeSha` (or a `create` path now exists) → mark `stale`, audit, `409 stale`. Otherwise build one tree on HEAD, one commit, `PATCH` the ref with `force: false`. A `422` on the ref update → re-run step 11 once, then `409 stale`.
-12. Mark `committed` with `commitSha`, `approvedBy`; audit `proposal.commit`; release the lock in `finally`.
+**Step-up in the browser (D8):** the Approve dialog asks for a TOTP code and calls `supabase.auth.mfa.challenge({ factorId })` then `mfa.verify({ factorId, challengeId, code })`, which returns a refreshed session. It then sends the Approve request with that session's access token. Whether verify inside an existing aal2 session refreshes the `amr` `totp` timestamp is **[verify]** (B1). If it doesn't, step-up needs another mechanism, and the lead is told before release.
 
-Commit message:
+Server order (stop at the first failure; IDs from docs/07 §9):
+
+| # | Control | Check | Failure |
+|---|---|---|---|
+| 1 | SEC-APPR-01 | POST, JSON, `Origin`, `Sec-Fetch-Site` (§2.3) | 403 `forbidden_origin` / 415 |
+| 2 | SEC-APPR-02 | `requireUser(req, { forceGetUser: true })`: configured mode plus getUser, `id === sub` | 401 `unauthorized` |
+| 3 | SEC-APPR-03 | `requireRole(user, ["super_admin"], { aal: "aal2", strictAal: true })`: fresh role read; `REQUIRE_AAL2=false` does **not** apply | 403 `forbidden_role` / `mfa_required` |
+| 4 | SEC-APPR-04 | `requireStepUp(user)`: newest `amr` entry with `method: "totp"` has `timestamp` ≥ now − 600 s | 403 `step_up_required` |
+| 5 | SEC-APPR-05 | context gate: `CONTEXT === "production"`, or (`CONTEXT !== "production"` and `ALLOW_TEST_APPROVE === "1"` and `GITHUB_API_URL` passes SEC-ENV-03); then rate limit `approve`; then body schema | 403 `approve_disabled_in_context` / 429 / 400 |
+| 6 | SEC-APPR-06 | load the proposal (strong). It must be `pending`, or `approving` with `approvingUntil` in the past (a crashed approve). `createdAt` ≤ 24 h. Then **consume**: set `status: "approving"`, `approvingUntil: now + 120 s` with `onlyIfMatch: <etag>` | 404 / 409 `not_pending` / 410 `expired` |
+| 7 | SEC-APPR-07 | recompute `contentHash` from storage, compare with the body; re-run `checkProposal` and `redFlags` on the stored files; red flags need `confirmRedFlags === true` | 409 `hash_mismatch` / 422 `invalid` / 428 `confirm_required` |
+| 8 | SEC-APPR-08 | write the `approve_attempt` audit event (fail closed); take `lock:commit` (`onlyIfNew`, 60 s TTL) | 503 `audit_unavailable` / 409 `commit_busy` |
+| 9 | SEC-APPR-09 | GitHub ([09 Option B](09-github-commits.md)): read `main` HEAD. If HEAD ≠ `baseCommit` and any touched file's blob ≠ its `beforeSha` (or a `create` path now exists) → `stale`. Otherwise build one tree on HEAD (mode `100644`), one commit with the server trailers, and `PATCH` the ref with `force: false`. A `422` → redo step 9 once from the new HEAD, then `stale` | 409 `stale` / 502 `github_auth_failed` / 502 `upstream_error` |
+| 10 | SEC-APPR-10 | set `committed`, `commitSha`, `approvedBy`; audit `approve_committed`; release the lock in `finally` | — |
+
+Status after a failure past step 6:
+- **Back to `pending`** for `hash_mismatch`, `invalid`, `confirm_required`, `audit_unavailable`, `commit_busy`, and for GitHub errors raised **before** the ref `PATCH`.
+- **`stale`** for `stale`.
+- **`failed`** when the ref `PATCH` itself failed with something other than 422.
+
+Each case writes `approve_denied` with the code.
+
+Commit message (the model's `message`, then trailers added by the server only; SEC-AI-03, -04):
 ```
 <message>
 
@@ -409,35 +434,37 @@ Approved-by: supabase-user <uuid>
 
 `200`:
 ```json
-{ "proposalId": "prp_…", "status": "committed", "commitSha": "…40 hex…", "commitUrl": "https://github.com/jfoltz34/Finalizationinator/commit/…", "files": 1 }
+{ "proposalId": "prp_01JF0000000000000000000000", "status": "committed", "commitSha": "0123456789abcdef0123456789abcdef01234567", "commitUrl": "https://github.com/jfoltz34/Finalizationinator/commit/0123456789abcdef0123456789abcdef01234567", "files": 1 }
 ```
-GitHub `401` → `502 github_auth_failed`; other GitHub errors → `502 upstream_error` and the proposal becomes `failed` only if the ref update was attempted and failed for a reason other than 422.
 
 ### 4.10 `POST /api/proposals/:id/reject` (console)
-Request (cap 2 KB): `{ "reason": "Wrong source." }`, `reason` optional, ≤ 500 chars.
-`200`: `{ "proposalId": "prp_…", "status": "rejected" }`. Not `pending` → `409 proposal_not_pending`. Audit `proposal.reject`.
+Request (cap 2 KB): `{ "reason": "Wrong source." }`. `reason` is optional, ≤ 500 chars.
+`200`: `{ "proposalId": "prp_…", "status": "rejected" }`. A proposal that isn't `pending` → `409 not_pending`. Audit `proposal_rejected`.
 
-### 4.11 Agent tools (server-side only, L-9)
-| Tool | Input (strict JSON Schema, `additionalProperties: false`) | Result to the model |
+### 4.11 Agent tools (server-side only; L-9, SEC-AI-01..04)
+| Tool | Input (strict JSON Schema, `additionalProperties: false`; unknown fields dropped) | Result to the model |
 |---|---|---|
-| `read_repo_file` | `{ "path": string ≤ 200 }` | file text (≤ 200 KB) at `main` HEAD, wrapped as data, or an error string. Read allow-list = the write allow-list plus `.claude/agents/**` (read-only); denied paths and `.env*` always refused |
-| `propose_changes` | `{ "files": [{ "path": string ≤ 200, "content": string ≤ 204800 }] (1–10), "message": string 5–200, no newline, "rationale": string 10–5000 }` | `{ "proposalId": "prp_…" }` or an error code (`path_not_allowed`, `validation_failed`) |
+| `read_repo_file` | `{ "path": string ≤ 200 }` | file text (≤ 200 KB) at `main` HEAD, inside a `<data source="repo:<path>">` block, or `{ "ok": false, "errors": ["<code>"] }`. Paths checked with `checkReadPath` (SEC-PATH-05) |
+| `propose_changes` | `{ "files": [{ "path": string ≤ 200, "content": string ≤ 204800 }] (1–10), "message": string 1–100, "rationale": string 1–4000 }` | `{ "ok": true, "proposalId": "prp_…" }` or `{ "ok": false, "errors": ["<code>"] }` |
 
-- `propose_changes` decides `action` itself: `update` if the path exists at `baseCommit` (and records its blob SHA as `beforeSha`), else `create`. **Deletes are not supported** in v1.
-- Paths are checked against the allow-list at proposal time **and** at approve time.
+- `message` is one line with no CR/LF or control characters, and must not match `^[A-Za-z-]+:\s` (trailer form; SEC-AI-03).
+- `content: null` (a delete) is **refused in v1** with error code `delete_not_supported`. The server picks `action`:
+  - `update` if the path exists at `baseCommit`, recording its blob SHA as `beforeSha`;
+  - `create` otherwise.
+- `checkProposal` (allow-list, deny-list, limits) runs at proposal time; if it fails, no proposal is stored. It runs again at approve time.
+- The server sets `id`, `agent`, `createdBy`, `createdAt`, `baseCommit`, `beforeSha`, `diff`, `redFlags`, `executable` and `contentHash` (SEC-AI-04). It audits `proposal_created`.
 
-### 4.12 `GET /api/audit?limit=50&before=<cursor>` (console)
-`limit` 1–200 (default 50). `before`: the `nextCursor` from a previous page.
+### 4.12 `GET /api/audit?limit=50&before=<cursor>` (console; SEC-AUD-04)
+`limit` 1–200 (default 50). `before` is the `nextCursor` from the previous page. Newest first; `nextCursor` is `null` on the last page.
 ```json
-{ "events": [ { "id": "…", "at": "…", "type": "proposal.commit", "actor": { "userId": "…", "role": "super_admin", "aal": "aal2" }, "outcome": "ok", "proposalId": "prp_…", "commitSha": "…", "requestId": "…" } ], "nextCursor": "…" }
+{ "events": [ { "id": "…", "ts": "2026-12-12T15:05:00.000Z", "context": "production", "requestId": "…", "type": "approve_committed", "userId": "5d0c1c3e-…", "role": "super_admin", "aal": "aal2", "route": "/api/proposals/:id/approve", "data": { "proposalId": "prp_…", "commitSha": "…", "paths": ["data/rules/jp.json"] } } ], "nextCursor": "…" }
 ```
-Newest first. `nextCursor` is `null` on the last page. Shape in §6.3.
 
 ---
 
 ## 5. Auth helpers: `netlify/functions/_lib/auth.mts` (owner B2)
 
-Every function imports from this file. B3 and C1 code against these exact signatures (and stub them in tests until B2's file exists).
+Every function imports from this file. B3 and C1 code against these signatures (and stub them in tests until B2's file exists).
 
 ```ts
 export type Role = "user" | "super_admin";
@@ -445,139 +472,132 @@ export type Aal = "aal1" | "aal2";
 
 export class HttpError extends Error {
   constructor(
-    public status: number,              // 400..599
-    public code: string,                // an error code from docs/13 §2.4
-    public headers: Record<string, string> = {}, // e.g. { "Retry-After": "30" }
+    public status: number,                         // 400..599
+    public code: string,                           // a code from docs/13 §2.4
+    public headers: Record<string, string> = {},   // e.g. { "Retry-After": "30" }
     public extra: { currentStep?: number; path?: string } = {},
   ) { super(code); }
 }
 
 export interface AuthUser {
-  userId: string;        // JWT sub (UUID)
-  email?: string;        // from verified claims or getUser; may be absent
-  aal: Aal;              // from the verified token's "aal" claim
-  token: string;         // the raw access token, only for calls to Supabase as this user
+  userId: string;                                      // JWT sub (UUID)
+  email?: string;                                      // from verified claims or getUser; never returned by /api/me
+  aal: Aal;                                            // "aal" claim; missing = "aal1"
+  amr: { method: string; timestamp: number }[];        // "amr" claim; [] if missing
+  token: string;                                       // raw access token, only for calls to Supabase as this user
 }
 
-/** 401 HttpError("unauthenticated") on a missing/bad/expired token; 503 "auth_unavailable" if Supabase can't be reached. */
+/** 401 "unauthorized" | 503 "auth_unavailable" | 503 "config_error". forceGetUser adds a getUser call to the configured mode (Approve). */
 export function requireUser(req: Request, opts?: { forceGetUser?: boolean }): Promise<AuthUser>;
 
-/** Reads profiles.role live. 403 "forbidden_role" if not in roles; 403 "mfa_required" if opts.aal === "aal2" and user.aal !== "aal2"
- *  (unless REQUIRE_AAL2 === "false" and !opts.strictAal, in which case it returns breakGlass: true). */
-export function requireRole(
-  user: AuthUser,
-  roles: Role[],
-  opts?: { aal?: "aal2"; strictAal?: boolean },
-): Promise<{ role: Role; breakGlass: boolean }>;
+/** Fresh profiles read. 403 "forbidden_role" | 403 "mfa_required" | 401 | 503.
+ *  With opts.aal === "aal2": when REQUIRE_AAL2 === "false" (exact string) and !opts.strictAal, an aal1 user passes with breakGlass: true. */
+export function requireRole(user: AuthUser, roles: Role[], opts?: { aal?: "aal2"; strictAal?: boolean }): Promise<{ role: Role; breakGlass: boolean }>;
 
-/** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }). Writes the console.break_glass audit event itself when breakGlass is true. */
+/** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }); writes the aal2_break_glass audit event when breakGlass is true. */
 export function requireConsole(req: Request): Promise<{ user: AuthUser; role: Role; breakGlass: boolean }>;
 
-/** Error body per docs/13 §2.4. HttpError → its status/code/headers/extra; anything else → 500 "internal". Never includes err.message or a stack. */
+/** 403 "step_up_required" unless some amr entry has method "totp" and timestamp >= now - maxAgeSeconds (default 600). */
+export function requireStepUp(user: AuthUser, opts?: { maxAgeSeconds?: number }): void;
+
+/** Error body per §2.4. HttpError → status/code/headers/extra; anything else → 500 "internal". Never includes err.message or a stack. */
 export function toResponse(err: unknown, requestId: string): Response;
 ```
 
-`requireUser` rules (ADR-006):
-- Header must be exactly `Authorization: Bearer <token>`; the token ≤ 4096 chars with three dot-separated parts.
-- Mode `SUPABASE_JWT_VERIFY` (`auto` default):
-  - `jwks`: `jose` `createRemoteJWKSet(new URL(`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`))` (module scope, cache ≤ 10 min, fetch timeout 3 s), `jwtVerify(token, jwks, { algorithms: ["ES256", "RS256"], issuer: `${SUPABASE_URL}/auth/v1`, audience: "authenticated", clockTolerance: 5 })`. Also requires `sub` (UUID) and claim `role === "authenticated"`.
-  - `getuser`: `GET ${SUPABASE_URL}/auth/v1/user` with `apikey: SUPABASE_PUBLISHABLE_KEY` and `Authorization: Bearer <token>`, timeout 5 s. `200` = valid. Then read `sub`, `aal`, `exp` from the token payload (base64url-decoded; the server has just vouched for it) and require `sub === response.id`.
-  - `auto`: `jwks` if the JWKS has at least one ES256/RS256 key **and** the token header's `alg` is ES256 or RS256; otherwise `getuser`.
-  - `forceGetUser: true` runs the getUser call **in addition** to the mode's check (Approve).
-- Missing `aal` claim is treated as `aal1`.
-- Never logs the token. Never trusts `user_metadata` or `app_metadata`.
+`requireUser` (SEC-AUTH-01..05, ADR-006):
+- **Header and shape:** the header must be exactly `Authorization: Bearer <token>`. Before any network call the token must have 3 base64url segments, be ≤ 8 KB, have header `alg` ∈ {`ES256`, `RS256`}, and have `typ` absent or `JWT`. A token in the query or body is never read.
+- **Modes**, chosen by `SUPABASE_JWT_VERIFY` (default `auto`; any other value → `503 config_error`):
+  - `jwks`: `jose` `createRemoteJWKSet(new URL(SUPABASE_URL + "/auth/v1/.well-known/jwks.json"))` at module scope (cache ≤ 10 min; an unknown `kid` triggers at most 1 refetch per 60 s). Then `jwtVerify(token, jwks, { algorithms: ["ES256", "RS256"], issuer: SUPABASE_URL + "/auth/v1", audience: "authenticated", clockTolerance: 30 })`. `sub` must be a UUID and the `role` claim must be `"authenticated"`. Header `jku`/`jwk`/`x5u`/`x5c` and `oct` JWKs are ignored. An empty JWKS in this mode → `503 auth_unavailable`.
+  - `getuser`: `GET SUPABASE_URL + "/auth/v1/user"` with `apikey: SUPABASE_PUBLISHABLE_KEY` and the Bearer token, timeout 5 s. It is valid only on `200` **and** `response.id === sub`. Then `aal`, `amr` and `exp` are read from the base64url-decoded payload (the server has just vouched for it).
+  - `auto`: `jwks` when the JWKS has at least one ES256/RS256 key; otherwise `getuser`.
+- **Never:** log the token, or trust `user_metadata`/`app_metadata`.
 
-`requireRole` rules (ADR-005):
-- `GET ${SUPABASE_URL}/rest/v1/profiles?id=eq.<userId>&select=role` with `apikey: SUPABASE_PUBLISHABLE_KEY`, `Authorization: Bearer <user.token>`, `Accept: application/json`, timeout 3 s. RLS returns only the caller's row.
-- `[]` (no row) → role `user`. Network error or non-200 → `503 auth_unavailable`. Never cached.
-- Role check first (`forbidden_role`), then AAL (`mfa_required`).
+`requireRole` (SEC-AUTH-06, -08):
+- Call `GET SUPABASE_URL + "/rest/v1/profiles?id=eq.<userId>&select=id,role"` with `apikey: SUPABASE_PUBLISHABLE_KEY`, `Authorization: Bearer <user.token>` and `Accept: application/json`, timeout 3 s.
+- Accept only a `200` with **exactly one** row where `row.id === userId` and `role` ∈ {`user`, `super_admin`}. Anything else → `403 forbidden_role`.
+- PostgREST `401` → `401 unauthorized`. Network error, 5xx or timeout → `503 auth_unavailable`.
+- The role is never cached.
+- Check order: role first (`forbidden_role`), then AAL (`mfa_required`).
 
 `me.mts` uses `requireUser` + `requireRole(user, ["user", "super_admin"])` and returns §4.2.
+
+All env reads go through one config module (SEC-ENV-02): `_lib/config.mts`, or the top of `_lib/auth.mts` if B2 prefers. No other file reads these env names directly.
 
 ---
 
 ## 6. Stored records (Netlify Blobs)
 
-All keys start with the deploy context: `ctx = CONTEXT || "dev"` ([07 §4a](07-agent-console-security.md), L-12). Stores that hold state use `consistency: "strong"`.
+Every key starts with the deploy context, `${ctx}:` with `ctx = CONTEXT || "dev"` (SEC-CTX-01). State stores use `consistency: "strong"`.
 
 | Store | Key | Value |
 |---|---|---|
-| `jobs` | `<ctx>/<jobId>` | job record (§6.1) |
-| `jobs` | `<ctx>/lock/<jobId>` | `{ "until": "<ISO>" }` (60 s TTL) |
-| `jobs` | `<ctx>/idem/<userId>/<Idempotency-Key>` | `{ "jobId": "…", "at": "<ISO>" }` (24 h) |
-| `proposals` | `<ctx>/<prpId>` | proposal record (§6.2) |
-| `proposals` | `<ctx>/lock/commit` | `{ "until": "<ISO>" }` (60 s TTL) |
-| `audit` | `<ctx>/<13-digit (9999999999999 − epoch ms)>-<8 random hex>` | audit event (§6.3); newest sorts first |
-| `ratelimit` | `<ctx>/<bucket>/<userId or ip>/<window start epoch s>` | `{ "count": n }` |
+| `jobs` | `${ctx}:job/<jobId>` | job record (§6.1) |
+| `jobs` | `${ctx}:lock/<jobId>` | `{ "until": "<ISO>" }` (60 s TTL) |
+| `jobs` | `${ctx}:idem/<userId>/<Idempotency-Key>` | `{ "jobId": "…", "at": "<ISO>" }` (24 h) |
+| `proposals` | `${ctx}:prp/<prpId>` | proposal record (§6.2) |
+| `proposals` | `${ctx}:lock:commit` | `{ "until": "<ISO>" }` (60 s TTL) |
+| `audit` | `${ctx}:audit/<13-digit (9999999999999 − epoch ms)>-<requestId>` | audit event (§6.3). The inverted time makes a prefix list return newest first |
+| `ratelimit` | `${ctx}:rl:<kind>:<subject>:<windowStart>` | `{ "count": n }` |
 
 ### 6.1 Job record
 ```json
 {
-  "id": "job_…", "agent": "regulatory-affairs-specialist", "model": "sonnet",
+  "id": "job_01JF0000000000000000000000", "agent": "regulatory-affairs-specialist", "model": "sonnet",
   "task": "…", "status": "queued",
   "step": 0, "maxSteps": 20, "tokenBudget": 160000, "tokensUsed": 0,
-  "createdAt": "…", "updatedAt": "…",
-  "createdBy": { "userId": "…", "role": "super_admin" },
-  "messages": [],
-  "events": [],
-  "nextSeq": 0,
-  "proposalId": null,
-  "error": null
+  "createdAt": "2026-12-12T15:00:00.000Z", "updatedAt": "2026-12-12T15:00:00.000Z",
+  "createdBy": { "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60", "role": "super_admin" },
+  "messages": [], "events": [], "nextSeq": 0,
+  "proposalId": null, "error": null
 }
 ```
-- `status` ∈ `queued | running | waiting_approval | done | failed | cancelled` (new jobs are `queued`; the first step makes them `running`).
-- `messages` is the Claude conversation (server-only). `events` keeps the last 200 events: `{ seq, type, at, text?, tool?, ok?, proposalId? }`, `type` ∈ `text | tool_use | proposal | error | budget`.
-- `error`: `null` or an error code string.
+- `status` ∈ `queued | running | waiting_approval | done | failed | cancelled`.
+- `messages` (the Claude conversation) is server-only.
+- `events` keeps the last 200 events: `{ seq, type, at, text?, tool?, ok?, proposalId? }`, with `type` ∈ `text | tool_use | proposal | error | budget`.
 
 ### 6.2 Proposal record (extends [06 §4](06-agent-console.md))
 ```json
 {
-  "id": "prp_…", "agent": "…", "source": "chat", "jobId": null,
-  "repo": "jfoltz34/Finalizationinator", "branch": "main", "baseCommit": "…40 hex…",
-  "message": "…", "rationale": "…",
-  "changes": [ { "path": "data/rules/jp.json", "action": "update", "content": "…full new file…", "beforeSha": "…40 hex…", "bytes": 18211 } ],
+  "id": "prp_01JF0000000000000000000000", "agent": "regulatory-affairs-specialist", "source": "chat", "jobId": null,
+  "repo": "jfoltz34/Finalizationinator", "branch": "main", "baseCommit": "e119e57c0d4b6e3e6f7b2c1a9d8e7f6a5b4c3d2e",
+  "message": "rules(jp): add gelatin BSE requirement", "rationale": "…",
+  "changes": [ { "path": "data/rules/jp.json", "action": "update", "mode": "100644", "content": "…full new file…", "beforeSha": "0123456789abcdef0123456789abcdef01234567", "bytes": 18211 } ],
   "diff": [ { "path": "data/rules/jp.json", "unified": "…", "added": 8, "removed": 0, "truncated": false } ],
-  "redFlags": [],
-  "contentHash": "…64 hex…",
-  "status": "pending",
-  "createdAt": "…", "expiresAt": "…",
-  "createdBy": { "userId": "…", "role": "super_admin" },
-  "approvedBy": null,
-  "rejectedBy": null, "rejectReason": null,
+  "redFlags": [], "executable": false,
+  "contentHash": "sha256:3f2a0000000000000000000000000000000000000000000000000000000000aa",
+  "status": "pending", "approvingUntil": null,
+  "createdAt": "2026-12-12T15:04:30.000Z", "expiresAt": "2026-12-13T15:04:30.000Z",
+  "createdBy": { "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60", "role": "super_admin" },
+  "approvedBy": null, "rejectedBy": null, "rejectReason": null,
   "commitSha": null, "staleAt": null, "failure": null
 }
 ```
 - `source` ∈ `chat | job`; `jobId` is `null` for chat proposals.
-- `status` ∈ `pending | committed | rejected | stale | failed` (`approved` from docs/06 is not stored: approval and commit happen in one request).
+- `status` ∈ `pending | approving | committed | rejected | stale | failed`. `approving` is a short lease (`approvingUntil`) held while one Approve runs.
 - `approvedBy` / `rejectedBy`: `null` or `{ "userId": "…", "role": "super_admin", "aal": "aal2", "at": "<ISO>" }`.
-- `diff` is written by the server (`_lib/diff.mts`) when the proposal is created; the model never supplies it.
-- **`contentHash`** = lowercase hex SHA-256 of the UTF-8 string `JSON.stringify(changes.map(c => [c.path, c.action, c.content]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))`. Computed at creation, shown to the UI in §4.8, sent back on Approve, and recomputed from `changes` at approve time.
+- **`contentHash`** = `contentHash(files)` exported by `_lib/allowlist.mts` (SEC-PATH-04). It equals `"sha256:" + lowercase hex SHA-256` of the UTF-8 string `JSON.stringify(changes sorted by path (code-unit order) → { path, mode, content })`, with keys in exactly that order and `mode` always `"100644"`. It is computed at creation, shown in §4.8, sent back on Approve and recomputed at approve time.
 
-### 6.3 Audit event
+### 6.3 Audit event (SEC-AUD-01, -02)
 ```json
 {
-  "id": "<the key without ctx/>",
-  "at": "2026-12-12T15:05:00.000Z",
+  "id": "<key without the ctx prefix>",
+  "ts": "2026-12-12T15:05:00.000Z",
   "context": "production",
-  "type": "proposal.commit",
-  "actor": { "userId": "…", "role": "super_admin", "aal": "aal2" },
-  "outcome": "ok",
-  "code": null,
-  "agent": "regulatory-affairs-specialist",
-  "model": "sonnet",
-  "jobId": null,
-  "proposalId": "prp_…",
-  "contentHash": "…",
-  "commitSha": "…",
-  "usage": null,
-  "requestId": "…"
+  "requestId": "…",
+  "type": "approve_committed",
+  "userId": "5d0c1c3e-8f1a-4b8e-9a51-1c2f3d4e5f60",
+  "role": "super_admin",
+  "aal": "aal2",
+  "route": "/api/proposals/:id/approve",
+  "data": { "proposalId": "prp_…", "commitSha": "…", "paths": ["data/rules/jp.json"] }
 }
 ```
-- `type` ∈ `auth.denied` (401/403 on a console route), `console.break_glass`, `chat.start`, `chat.end`, `job.create`, `job.end`, `proposal.create`, `proposal.commit`, `proposal.reject`, `proposal.stale`, `proposal.fail`, `ratelimit.hit`.
-- `outcome` ∈ `ok | denied | error`; `code` is the error code when not `ok`.
-- `actor` is `null` when the request had no valid token. Fields that don't apply are `null`.
-- **No email, IP address, token, prompt text or file content** in audit events (user ids only, B-8).
-- `usage`: `null` or `{ "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens" }`.
+- `type` comes from SEC-AUD-02:
+  - auth and config: `auth_denied` (`data.code`), `aal2_break_glass`, `config_error`, `config_override_ignored`, `forbidden_env_present`, `rate_limited`;
+  - chat and jobs: `chat_start` (agent, model), `job_start`, `job_step` (tokens);
+  - proposals: `proposal_created` (`createdBy`, paths, `contentHash`, red flags, executable), `approve_attempt`, `approve_denied` (`data.code`), `approve_committed`, `proposal_rejected`.
+- `userId`/`role`/`aal` are `null` when there was no valid token.
+- **Never** tokens, keys, emails, passwords, prompt text, file content or raw request bodies. `data.ip` appears **only** on `auth_denied` and `rate_limited` events.
 
 ---
 
@@ -613,37 +633,42 @@ JSON Schema (draft 2020-12):
   }
 }
 ```
-Plus a code check: no two entries share a `url`. `official: true` means the publisher is the authority itself (a regulator, the API owner, the vendor's own docs).
+A code check adds one more rule: no two entries share a `url`. `official: true` means the publisher is the authority itself (a regulator, the API owner, or the vendor's own docs).
 
 ---
 
-## 8. Environment variables
+## 8. Environment variables (SEC-ENV)
 
-Set in Netlify (Site configuration → Environment variables). Secrets are Functions scope only and never `VITE_`-prefixed ([04](04-netlify-architecture.md), ADR-006).
+Set in Netlify (Site configuration → Environment variables). Secrets are Functions scope only and never carry a `VITE_` prefix ([04](04-netlify-architecture.md), ADR-006).
 
-| Name | Scope | Required | Default | Production value | Test value (L-7) |
+| Name | Scope | Required | Default | Production | Test value (`tests/setup/env.test.mjs`) |
 |---|---|---|---|---|---|
-| `VITE_SUPABASE_URL` | Builds (inlined into the browser bundle; also feeds the CSP, L-8) | yes | — | `https://hifazyjrnbhkchlrzyqq.supabase.co` | `http://localhost:54321` |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Builds (inlined; public by design, value not committed) | yes | — | the project's publishable key (`sb_publishable_…`) | `sb_publishable_TEST_ONLY` |
-| `SUPABASE_URL` | Functions | yes | — | same project URL | `http://localhost:54321` |
+| `VITE_SUPABASE_URL` | Builds (inlined; feeds the CSP, L-8) | yes | — | `https://hifazyjrnbhkchlrzyqq.supabase.co` | `http://127.0.0.1:54321` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Builds (inlined; public by design, not committed, not marked secret) | yes | — | the project's `sb_publishable_…` key | `sb_publishable_TEST_ONLY` |
+| `SUPABASE_URL` | Functions | yes | — | must be exactly `https://hifazyjrnbhkchlrzyqq.supabase.co` (SEC-ENV-04) | `http://127.0.0.1:54321` |
 | `SUPABASE_PUBLISHABLE_KEY` | Functions | yes | — | same publishable key | `sb_publishable_TEST_ONLY` |
-| `SUPABASE_JWT_VERIFY` | Functions | no | `auto` | `auto` (D1) | per test |
-| `REQUIRE_AAL2` | Functions | no | `true` | `true`; `false` only as audited break-glass (never unlocks Approve) | per test |
-| `ANTHROPIC_API_KEY` | Functions, secret | yes for chat/jobs | — | the key (set a Claude Console spend limit first, D11) | `test-anthropic-key` |
-| `ANTHROPIC_BASE_URL` | Functions | no | `https://api.anthropic.com` | **unset** (ignored when `CONTEXT === "production"`) | `http://localhost:54322` |
-| `GITHUB_TOKEN` | Functions, secret, production context only | yes for Approve and `read_repo_file` | — | fine-grained PAT (ADR-003) | `test-github-token` |
-| `GITHUB_REPO` | Functions | no | `jfoltz34/Finalizationinator` | `jfoltz34/Finalizationinator` (D9) | `test-owner/test-repo` |
-| `GITHUB_API_URL` | Functions | no | `https://api.github.com` | **unset** (ignored when `CONTEXT === "production"`) | `http://localhost:54323` |
-| `ALLOW_TEST_APPROVE` | Functions | no | unset | **never set** | `1` |
-| `CONTEXT`, `URL`, `DEPLOY_PRIME_URL`, `COMMIT_REF` | set by Netlify | — | — | Netlify's values | `CONTEXT=dev`, `URL=http://localhost:8888` |
+| `SUPABASE_JWT_VERIFY` | Functions | no | `auto` | `auto` (D1) | `auto` |
+| `REQUIRE_AAL2` | Functions | no | on | unset or `true`; exactly `false` is the audited break-glass (never unlocks Approve) | `true` |
+| `ANTHROPIC_API_KEY` | Functions, secret | for chat/jobs | — | the key (set a Claude Console spend limit first, D15) | `test-anthropic-key` |
+| `ANTHROPIC_BASE_URL` | Functions, test-only | no | `https://api.anthropic.com` | **unset**; ignored + audited in production; loopback hosts only elsewhere (SEC-ENV-03) | `http://127.0.0.1:54322` |
+| `GITHUB_TOKEN` | Functions, secret, production context only | for Approve and `read_repo_file` | — | fine-grained PAT (ADR-003) | `test-github-token` |
+| `GITHUB_REPO` | Functions | no | `jfoltz34/Finalizationinator` | `jfoltz34/Finalizationinator` (D13) | `test-owner/test-repo` |
+| `GITHUB_API_URL` | Functions, test-only | no | `https://api.github.com` | **unset**; same rule as `ANTHROPIC_BASE_URL` | `http://127.0.0.1:54323` |
+| `ALLOW_TEST_APPROVE` | Functions, test-only | no | unset | **never set** | `1` |
+| `CONTEXT`, `URL`, `DEPLOY_PRIME_URL` | Netlify-provided (set them yourself for local runs) | — | — | Netlify's values | `CONTEXT=dev`, `URL=http://localhost:8888` |
 
-Never set, store or read: the Supabase secret key (`sb_secret_…`), the `service_role` key, the Supabase JWT secret (ADR-006); the retired `APP_PASSWORD_HASH` and `SESSION_SECRET` (ADR-004; delete them from Netlify if present). `OPENFDA_API_KEY` and `DATAWEB_TOKEN` (docs/02) belong to the data-API proxies, which are not part of this build.
-
-Local ports: app 8888, Supabase mock 54321, Anthropic mock 54322, GitHub mock 54323. Tests never call the real GitHub repo or `api.anthropic.com`.
+- **Forbidden names** (SEC-ENV-05; gated routes `503 config_error` and the build fails if any is set): `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `APP_PASSWORD_HASH`, `SESSION_SECRET`.
+- `OPENFDA_API_KEY` and `DATAWEB_TOKEN` (docs/02) belong to the data-API proxies, which are not part of this build.
+- **Local ports:** app 8888, Supabase mock 54321, Anthropic mock 54322, GitHub mock 54323. Tests never call the real GitHub repo or `api.anthropic.com`.
 
 ---
 
 ## 9. Changing this contract
-- Additive changes (a new optional field, a new event type that clients may ignore) need a note here and a NEEDS line to the consumers.
-- Breaking changes (renamed fields, new required fields, changed auth level) need the orchestrator's go-ahead, a version bump at the top of this file, and updates to B2/B3/C1 code, the front end and the tests in the same change.
-- Changes to auth levels, error leakage, the Approve order or env var handling need `security-expert` review.
+- **Additive changes** (a new optional field, or an event type clients may ignore) need a note here and a NEEDS line to the consumers.
+- **Breaking changes** need, in the same change:
+  - the orchestrator's go-ahead;
+  - a version bump at the top of this file;
+  - updates to the B2, B3 and C1 code, the front end and the tests.
+
+  Examples: renamed fields, new required fields, a changed auth level.
+- **Security-related changes** need a `security-expert` review: auth levels, error leakage, the Approve order, env handling.

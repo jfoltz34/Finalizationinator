@@ -56,7 +56,7 @@ Decisions made by the project lead. Agents build against these; changing one nee
 - Harder: access tokens sit in `localStorage`, so an XSS bug would leak them. Mitigations are mandatory: strict CSP (`script-src 'self'`, no third-party scripts), no `innerHTML` with untrusted data, and `connect-src 'self' <Supabase origin>` only ([07](07-agent-console-security.md)).
 - CSP and the service worker change: `connect-src` adds exactly the Supabase project origin (generated at build from `VITE_SUPABASE_URL`, L-8); Google sign-in is a top-level navigation; the service worker never caches or intercepts `/api/**`, Supabase requests, or any request with an `Authorization` header.
 - If Supabase is down, sign-in and the console are down; the static public pages still load.
-- The owner must configure the Supabase dashboard (Site URL, exact redirect URLs, Google provider, email confirmation, custom SMTP, asymmetric JWT signing keys, MFA TOTP) and apply the migration. The team documents this and does not perform it (D10).
+- The owner must configure the Supabase dashboard (Site URL, exact redirect URLs, Google provider, email confirmation, custom SMTP, asymmetric JWT signing keys, MFA TOTP) and apply the migration. The team documents this and does not perform it (D14).
 - Deploy Previews cannot sign in, because their URLs are not in the redirect allow-list (D6).
 - `CLAUDE.md` ("No other servers") and the skills that describe the password gate (`auth-sessions` and others) must be updated to say "no servers we run; managed: Netlify, Supabase, GitHub, Anthropic".
 - Supabase Free-plan limits (project pausing after inactivity, low built-in email rate, which features are paid) are **[verify]** on supabase.com/pricing before launch (D2).
@@ -79,7 +79,7 @@ Decisions made by the project lead. Agents build against these; changing one nee
 - `super_admin` is granted **only** by the owner in the Supabase SQL editor (`update public.profiles set role = 'super_admin' where id = '<uuid>'`) and written in the assignment log in `docs/11-supabase-auth.md` (uuid, date, by whom; no email). The app has no "promote" endpoint.
 - **Every** Function except `GET /api/health` calls `requireUser(req)` and then `requireRole(...)` on every request ([13 §5](13-app-contract.md)). The role is never taken from JWT claims or metadata. `401` = missing or bad token; `403` = wrong role or AAL.
 - Console endpoints (`/api/agents*`, `/api/jobs*`, `/api/proposals*`, `/api/audit`) need `super_admin` **and** `aal2` (TOTP verified in this session). `/api/me` needs any signed-in user.
-- Break-glass: env `REQUIRE_AAL2` defaults to `true`. Only the owner may set it to `false` (for example, while re-enrolling a lost authenticator). While it is `false`, a `super_admin` at `aal1` can use the console, and every such request writes a `console.break_glass` audit event. **Approve ignores the break-glass and always requires `aal2`.**
+- Break-glass: env `REQUIRE_AAL2` defaults to `true`. Only the owner may set it to `false` (for example, while re-enrolling a lost authenticator). While it is `false`, a `super_admin` at `aal1` can use the console, and every such request writes an `aal2_break_glass` audit event (name per the amendment below). **Approve ignores the break-glass and always requires `aal2`.**
 - Approve re-checks at click time: token (JWKS or getUser, **plus** a getUser call in every mode), a fresh role read, `aal2`, then the context gate, `contentHash`, the allow-list and the base commit ([06 §5](06-agent-console.md), [13 §4.9](13-app-contract.md)).
 - Blobs records store the actor as `{ userId, role }` (the JWT `sub`). The commit trailer is `Approved-by: supabase-user <uuid>`. Rate limits are per user id, and per IP only for unauthenticated failures.
 - Page guards in the UI (`/agents/` showing "This page is for super_admin", the MFA redirect) are UX only.
@@ -91,6 +91,12 @@ Decisions made by the project lead. Agents build against these; changing one nee
 - If the migration is not applied, the profile read fails and every console request returns 403 (fail closed); `/api/me` reports role `user`.
 - Fitness functions: auth tests prove that a demoted admin gets 403, an `aal1` admin gets 403 on console routes and on Approve even with `REQUIRE_AAL2=false`, `user_metadata.role = "super_admin"` is ignored, and every function file (except health) calls `requireUser` before any other work (grep test).
 - Review one month after the first super_admin is promoted.
+
+**Amendment (2026-12-12, after the security spec [07](07-agent-console-security.md) and the lead's decision D8):**
+- **Step-up at Approve:** besides `aal2`, Approve requires the token's `amr` to hold a `totp` entry no older than 10 minutes (SEC-APPR-04). In practice the admin enters a fresh authenticator code in the Approve dialog. It applies to **every** Approve, not only executable or red-flag ones, so there is one rule and one UI path. Failure → `403 step_up_required`. Whether verifying again inside an `aal2` session refreshes that timestamp is **[verify]** (supabase-auth-engineer); if it doesn't, the lead is told before release.
+- **A missing profile row is a 403 everywhere,** including `/api/me` (SEC-AUTH-06: exactly one row or deny). This replaces "`/api/me` reports role `user`" above.
+- **Audit event names** follow SEC-AUD-02: the break-glass event is `aal2_break_glass` (not `console.break_glass`).
+- Endpoint shapes for all of this are in [13](13-app-contract.md) version 2.
 
 ## ADR-006: Supabase publishable key only; no secret key, service_role key or JWT secret anywhere (2026-12-12)
 **Status:** Accepted (build plan 2026-12-12; D1 decided: verification mode `auto`).
@@ -119,18 +125,24 @@ Source: Supabase "JSON Web Token (JWT)" guide, https://supabase.com/docs/guides/
 - Needing a secret key later (for example, an admin screen) requires a new ADR and a security review.
 
 ## Lead decisions: defaults until the lead decides (2026-12-12)
-These are the build's working defaults from the plan. D1 and D4 are decided. The rest are **Default until the lead decides**; changing one needs only the change named, unless it says "new ADR".
+These are the build's working decisions. Rows marked **Decided** were settled by the lead (relayed by the orchestrator). The rest are **Default until the lead decides**; changing one needs only the change named, unless it says "new ADR".
 
-| # | Topic | Default | To change |
+Numbering: D1–D7 come from the orchestrator's plan §5. D8–D11 are the open decisions in docs/07 §11, now decided. The plan's own D8–D11 (page HTML, `GITHUB_REPO`, setup, spend) are renumbered **D12–D15** here so the IDs don't collide. [12](12-build-plan.md) §6 has the mapping.
+
+| # | Topic | Decision or default | To change |
 |---|---|---|---|
-| D1 | JWT verification | **Decided:** `SUPABASE_JWT_VERIFY=auto`; Approve always calls getUser too. Owner turns on asymmetric signing keys (ADR-006) | env var |
+| D1 | JWT verification | **Decided:** `SUPABASE_JWT_VERIFY=auto`; Approve always calls getUser too. The owner turns on asymmetric signing keys (ADR-006) | env var |
 | D2 | Supabase plan | Default until the lead decides: Free **[verify: pausing after inactivity, built-in email rate, which protections are paid]**. Set up custom SMTP before real users | dashboard |
-| D3 | Who may register | Default until the lead decides: open self-signup with email confirmation; role `user` sees only the public pages and nothing of the console | turn off signups in the dashboard (no code change) |
+| D3 | Who may register | **Decided (see D10):** open self-signup with email confirmation; role `user` sees only the public pages and nothing of the console | turn off sign-ups in the dashboard (no code change) |
 | D4 | MFA | **Decided:** enforced from day one; `REQUIRE_AAL2=true`; `false` only as an audited break-glass that never unlocks Approve (ADR-005) | new ADR |
 | D5 | CAPTCHA | Default until the lead decides: off at launch (Supabase rate limits + email confirmation) | Turnstile needs a CSP change and a security review |
 | D6 | Deploy Previews | Default until the lead decides: not in the Supabase redirect allow-list; sign-in works on production and localhost only; Approve refuses outside production | dashboard + security review |
-| D7 | First super_admin | Default until the lead decides: the lead's account, promoted by the owner in the SQL editor after first sign-in, then TOTP enrolment; logged in the docs/11 assignment log (uuid only) | — |
-| D8 | Page HTML on the Console allow-list | Default until the lead decides: root page entry points (`index.html`, `agents/`, `auth/`, `guide/`, `how-it-works/`, `resources/`) stay **off** the allow-list; `src/**`, `public/**`, `docs/**`, `data/rules/**`, `tests/**` stay allowed ([07 §4](07-agent-console-security.md)) | security review |
-| D9 | `GITHUB_REPO` | Default until the lead decides: `jfoltz34/Finalizationinator` in production; tests use only the GitHub mock | env var |
-| D10 | Migration and dashboard setup | Default until the lead decides: performed by the owner from the README and `/guide/`, not by the team; until then sign-in fails cleanly | — |
-| D11 | Claude spend | Default until the lead decides: set a monthly spend limit in the Claude Console before adding `ANTHROPIC_API_KEY`; agent prompts carry up to ~200 KB of knowledge each (prompt-cached after the first call) | — |
+| D7 | First super_admin | Default until the lead decides: the lead's account, promoted by the owner in the SQL editor after first sign-in and TOTP enrolment; logged in the docs/11 assignment log (uuid only) | — |
+| D8 | Step-up TOTP at Approve (docs/07 SEC-APPR-04) | **Decided: adopted.** `amr` `totp` ≤ 10 min old, required on **every** Approve (ADR-005 amendment); `403 step_up_required` | new ADR |
+| D9 | Content-only Approve (drop `src/**`, `public/**` from ALLOW) | **Decided: no.** Keep the baseline ALLOW list (`data/rules/**`, `src/**`, `public/**`, `docs/**`, `tests/**`) with docs/07's DENY list; executable changes are covered by the executable badge, red flags and the D8 step-up | security review |
+| D10 | Sign-up | **Decided: on** (matches D3). A self-registered `user` reaches only static pages and `/api/me` (SEC-AUTH-13) | dashboard |
+| D11 | Leaked-password protection | **Decided: off** (Supabase Pro and above only [verify on supabase.com/pricing]). Documented; minimum password length ≥ 12; MFA is mandatory for every console user | upgrade plan + dashboard |
+| D12 | Page HTML on the Console allow-list (plan §5 "D8") | Default until the lead decides: root page entry points (`index.html`, `agents/`, `auth/`, `guide/`, `how-it-works/`, `resources/`) stay **off** the allow-list ([07 §4.1](07-agent-console-security.md)) | security review |
+| D13 | `GITHUB_REPO` (plan §5 "D9") | Default until the lead decides: `jfoltz34/Finalizationinator` in production; tests use only the GitHub mock | env var |
+| D14 | Migration and dashboard setup (plan §5 "D10") | Default until the lead decides: performed by the owner from the README and `/guide/`, not by the team; until then sign-in fails cleanly | — |
+| D15 | Claude spend (plan §5 "D11") | Default until the lead decides: set a monthly spend limit in the Claude Console before adding `ANTHROPIC_API_KEY`; agent prompts carry up to ~200 KB of knowledge each (prompt-cached after the first call) | — |
