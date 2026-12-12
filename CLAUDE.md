@@ -12,6 +12,8 @@ Start with `docs/README.md` (research index) and `docs/decisions.md` (binding de
 ## The team
 Defined in `.claude/agents/` (one file per agent) with their playbooks in `.claude/skills/<skill>/SKILL.md`. Each agent's `skills:` field preloads its skills. Roster, one-line jobs and the skill-sharing map: `docs/expert-roster.md`.
 
+Each agent also has its own **knowledge folder**, `knowledge/<agent-name>/`: `docs/` holds reference notes taken from the official documentation (each with its source link) and `examples/` holds small worked examples (code examples were run to prove they work). Every agent reads its whole knowledge folder before answering and prefers it over memory.
+
 | Agent | Role |
 |-------|------|
 | `orchestrator` | Runs the team, dispatches experts, routes hand-offs, brings changes to the lead |
