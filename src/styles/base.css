@@ -14,6 +14,7 @@
   --space-8: 40px;
   --radius-sm: 10px; --radius-md: 14px; --radius-lg: 22px; --radius-xl: 28px;
   --font-size-body: 1rem;
+  --color-diff-add: #1b6e2e; --color-diff-add-bg: #e3f4e6; --color-diff-del: #b3261e; --color-diff-del-bg: #fde8e6;
 }
 /* Neutral ("other" platform) dark set: dark mode follows the system (docs/design/decisions.md D-001). */
 @media (prefers-color-scheme: dark) {
@@ -24,6 +25,7 @@
     --color-danger: #ff9a93; --color-success: #7be08f; --color-warning: #ffcb6b;
     --color-focus: #ffffff; --color-focus-halo: #000000;
     --color-separator: rgb(235 235 245 / 0.3);
+    --color-diff-add: #7be08f; --color-diff-add-bg: #12301a; --color-diff-del: #ff9a93; --color-diff-del-bg: #3d1512;
   }
 }
 
@@ -121,7 +123,7 @@ h1:focus { outline: none; box-shadow: none; }
 .field__hint { margin: 0; color: var(--color-text-muted); font-size: 0.875rem; }
 .field__error { margin: 0; color: var(--color-danger); font-size: 0.9375rem; }
 .field__error:not(:empty)::before { content: "Error: "; font-weight: 700; }
-input {
+input[type=text], input[type=email], input[type=password] {
   font: inherit; font-size: max(16px, 1rem); min-height: var(--target-min); width: 100%;
   padding: 0 var(--space-3); border-radius: var(--radius-sm);
   border: 2px solid var(--color-text-muted); background: var(--color-surface); color: var(--color-text);

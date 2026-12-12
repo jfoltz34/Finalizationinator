@@ -70,10 +70,22 @@ export async function enforce(kind: Kind, actor: LimitActor, requestId: string, 
   }
 }
 
+// R3 finding 3: a request without context.ip shares the subject "noip" (never fails open); noted once per instance.
+export const NO_IP = "noip";
+let noIpAudited = false;
+async function ipSubject(ip: string | undefined, requestId: string, route: string): Promise<string> {
+  if (typeof ip === "string" && ip.length > 0) return ip;
+  if (!noIpAudited) {
+    noIpAudited = true;
+    await tryAudit({ type: "config_error", requestId, route, outcome: "error", code: "config_error", data: { problem: "no_client_ip" } });
+  }
+  return NO_IP;
+}
+
 /** §2.3 step 4: before any token work, refuse an IP that already ended in 401 too often (SEC-RL-01). */
 export async function checkAuthFail(ip: string | undefined, requestId: string, route: string): Promise<void> {
-  if (!ip) return;
-  const { count, retryAfter } = await peek("authfail", ip);
+  const subject = await ipSubject(ip, requestId, route);
+  const { count, retryAfter } = await peek("authfail", subject);
   if (count >= LIMITS.authfail.limit) {
     await tryAudit({ type: "rate_limited", requestId, route, outcome: "denied", code: "rate_limited", ip, data: { kind: "authfail" } });
     throw new HttpError(429, "rate_limited", { "Retry-After": String(retryAfter) });
@@ -82,6 +94,5 @@ export async function checkAuthFail(ip: string | undefined, requestId: string, r
 
 /** Call when a gated request ends in 401. Best effort: never masks the 401. */
 export async function noteAuthFail(ip: string | undefined): Promise<void> {
-  if (!ip) return;
-  try { await increment("authfail", ip); } catch { /* best effort */ }
+  try { await increment("authfail", typeof ip === "string" && ip.length > 0 ? ip : NO_IP); } catch { /* best effort */ }
 }

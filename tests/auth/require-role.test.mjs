@@ -1,7 +1,7 @@
 // requireRole / requireConsole / requireStepUp against the A6 Supabase mock: docs/13 §5, docs/07 SEC-AUTH-06..08,
 // SEC-APPR-03/04, ABUSE-10, -13, -14, -15, -27.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { requireConsole, requireRole, requireStepUp, requireUser, setAuditSink } from "../../netlify/functions/_lib/auth.mts";
+import { requireConsole, requireRole, requireStepUp, requireUser, setAuditSink, __setAuditLoaderForTests } from "../../netlify/functions/_lib/auth.mts";
 import { TEST_USERS, totp, TEST_PASSWORD } from "../mocks/tokens.mjs";
 import { expectHttpError, req, requestsTo, signCustom, startMock, useMockEnv } from "./helpers.mjs";
 
@@ -136,7 +136,23 @@ describe("requireConsole", () => {
     expect(JSON.stringify(events[0])).not.toContain(token.split(".")[1]);
     expect(JSON.stringify(events[0])).not.toContain("@");
     setAuditSink(() => { throw new Error("blobs down"); });
-    await expectHttpError(requireConsole(req(token)), 503, "auth_unavailable");
+    await expectHttpError(requireConsole(req(token)), 503, "audit_unavailable");
+  });
+
+  it("R3-4 break-glass with no audit writer loadable -> 503 audit_unavailable (a log line is not an audit)", async () => {
+    vi.stubEnv("REQUIRE_AAL2", "false");
+    setAuditSink(null);
+    const token = mock.mint({ user: "admin", aal: "aal1" });
+    try {
+      __setAuditLoaderForTests(async () => { throw new Error("module missing"); });
+      await expectHttpError(requireConsole(req(token)), 503, "audit_unavailable");
+      __setAuditLoaderForTests(async () => ({})); // loads, but exports no writeAudit
+      await expectHttpError(requireConsole(req(token)), 503, "audit_unavailable");
+      const seen = [];
+      __setAuditLoaderForTests(async () => ({ writeAudit: (e) => { seen.push(e.type); } }));
+      expect((await requireConsole(req(token))).breakGlass).toBe(true);
+      expect(seen).toEqual(["aal2_break_glass"]);
+    } finally { __setAuditLoaderForTests(null); }
   });
 });
 

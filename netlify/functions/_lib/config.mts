@@ -59,8 +59,16 @@ export function readEnv(name: string): string | undefined {
   return typeof process !== "undefined" ? process.env[name] : undefined;
 }
 
+/**
+ * The deploy context. A missing CONTEXT means "dev" only off Netlify (local runner, tests). On Netlify
+ * (NETLIFY=true or SITE_ID set [verify: names per https://docs.netlify.com/configure-builds/environment-variables/])
+ * a missing CONTEXT is treated as "production", so the test overrides (SEC-ENV-03) and the test Approve switch
+ * can never switch on by accident (R3 finding 5).
+ */
 export function deployContext(): string {
-  return readEnv("CONTEXT") || "dev";
+  const ctx = readEnv("CONTEXT");
+  if (ctx) return ctx;
+  return readEnv("NETLIFY") === "true" || !!readEnv("SITE_ID") ? "production" : "dev";
 }
 
 export function isProductionContext(): boolean {

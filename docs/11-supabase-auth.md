@@ -90,7 +90,7 @@ Written by B2; **applied only by the owner** (§7.1). Agents never run SQL on th
 |---|---|---|
 | Table | `public.profiles(id uuid primary key references auth.users on delete cascade, role text not null default 'user' check (role in ('user','super_admin')), created_at timestamptz not null default now())` | deleting a user removes the role |
 | RLS | `alter table public.profiles enable row level security` | required for every exposed table |
-| Grants | **`revoke all on table public.profiles from anon, authenticated; grant select on table public.profiles to authenticated;`** | the RLS guide's order. B-7's narrower `revoke insert, update, delete` leaves `TRUNCATE` (not covered by RLS) to both roles and `SELECT` to `anon` on projects with default grants; example 01 shows it. Routed to B2. |
+| Grants | **`revoke all on table public.profiles from anon, authenticated; grant select on table public.profiles to authenticated;`** | the RLS guide's order. B-7's narrower `revoke insert, update, delete` alone would leave `TRUNCATE` (not covered by RLS) to both roles and `SELECT` to `anon` on projects with default grants; example 01 shows it. B2's migration revokes all. |
 | Policy | `create policy "profiles: read own row" on public.profiles for select to authenticated using ((select auth.uid()) = id)` | per-statement `auth.uid()`; `anon` excluded |
 | Trigger | `private.handle_new_user()` `security definer set search_path = ''` inserts `(new.id)` only; `execute` revoked from `public, anon, authenticated`; `after insert on auth.users for each row` | never copies user metadata; not callable over the Data API (SEC-AUTH-09) |
 
@@ -203,7 +203,7 @@ Do these in order. Agents document; **the owner performs them** (D10). Until don
 | same / Providers → Email | Minimum password length | **12** (SEC-AUTH-12) | K02 |
 | same | Leaked password protection | on **if** on Pro or above; not available on Free (D2) | K02 |
 | Authentication → **Sessions** | Access token (JWT) expiry | **3600 s** (default; ≤ 1 h) | K08 |
-| Settings → **JWT Keys** (JWT signing keys) | Migrate JWT secret → **Rotate keys** to the new ES256 key → after ≥ 1 h 15 min, **revoke** the legacy secret | asymmetric keys let `auto` verify locally (D1, ADR-006) | K05 |
+| Settings → **JWT Keys** (JWT signing keys) | Migrate JWT secret → **Rotate keys** to the new ES256 key → after ≥ 1 h 15 min, **revoke** the legacy secret | **Required before launch with the current code:** `auth.mts` refuses HS256 tokens before the `auto` → getUser fallback can run, so on a project still signing with the legacy secret every API call returns 401 (open question, §10 V8). Also lets `auto` verify locally (D1, ADR-006) | K05 |
 | Settings → **API Keys** | Publishable key | copy into Netlify (§5). Don't create or use a secret key | K01 |
 | same | Legacy `anon` / `service_role` keys | **disable** once nothing uses them (the app never does) | K01 |
 | Authentication → **Email Templates** | Confirm signup, Reset password | **leave the defaults** (`{{ .ConfirmationURL }}`); no user data in templates | K02, K10 |
@@ -256,6 +256,7 @@ Follow §8, then §6. Log it.
 | V4 | Redirect with `?mode=` + appended `&code=` accepted for `localhost:8888` | Local sign-in with Google against the real project | Glob reading of the source (K03) |
 | V5 | Unconfirmed-email sign-in error code (`email_not_confirmed` vs `invalid_credentials`) | Try it | UI text is the same either way (K04) |
 | V6 | New project still has default `anon`/`authenticated` grants on `public` | §7.1 step 3 output | Decides whether the B-7 revoke would have left TRUNCATE (K07) |
+| V8 | Does the project already sign with an asymmetric key? | Decode any access token's header in devtools: `alg` should be `ES256` | If `HS256`, rotate keys (§7.2) before launch, or docs/13 §5 must let HS256 through to getUser as docs/07 SEC-AUTH-01 says |
 | V7 | Free-plan limits: pausing after inactivity, which Auth settings are paid (session time-box, leaked-password protection) | supabase.com/pricing | D2 |
 
 ---

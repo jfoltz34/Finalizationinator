@@ -45,13 +45,14 @@ export function requireMethod(req: Request, ...allowed: string[]): void {
 }
 
 /**
- * §2.5: production → origin of URL; elsewhere → origin of DEPLOY_PRIME_URL, falling back to URL.
- * Local runs set URL=http://localhost:8888; in the "dev" context with neither set, that is the default.
+ * §2.5 (Rowan decision, C1): production → origin of SITE_URL, a fixed value the owner sets in the Netlify UI to the
+ * primary URL (`URL` may be build-time only [verify]); missing or unparsable in production → null, and the caller
+ * answers 503 config_error. Elsewhere → origin of DEPLOY_PRIME_URL, then URL; http://localhost:8888 only in "dev".
  */
 export function expectedOrigin(): string | null {
   const origin = (u: string | undefined) => { if (!u) return null; try { return new URL(u).origin; } catch { return null; } };
   const ctx = readEnv("CONTEXT") || "dev";
-  if (ctx === "production") return origin(readEnv("URL"));
+  if (ctx === "production") return origin(readEnv("SITE_URL"));
   return origin(readEnv("DEPLOY_PRIME_URL")) ?? origin(readEnv("URL")) ?? (ctx === "dev" ? "http://localhost:8888" : null);
 }
 
@@ -63,6 +64,7 @@ export function requireJsonPost(req: Request): void {
   if (sfs !== null && sfs !== "same-origin") throw new HttpError(403, "forbidden_origin");
   const origin = req.headers.get("origin");
   const expected = expectedOrigin();
+  if (!expected && (readEnv("CONTEXT") || "dev") === "production") throw new HttpError(503, "config_error"); // SITE_URL unset
   if (!origin || origin === "null" || !expected || origin !== expected) throw new HttpError(403, "forbidden_origin");
 }
 
@@ -144,3 +146,27 @@ export const SSE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "X-Content-Type-Options": "nosniff",
   "X-Accel-Buffering": "no",
 });
+
+// ---------------------------------------------------------------------------------------------
+// Overall request deadline (R4 finding 1, Rowan decision): one platform limit, read once per call.
+// FUNCTION_TIME_LIMIT_MS defaults to 26000 [verify the Free-plan synchronous limit; @netlify/functions says 30 s,
+// older notes 10 s or 26 s]. Each request takes t0 at handler entry and stops its upstream work at
+// LIMIT − SAFETY − elapsed, never less than 1 s.
+// ---------------------------------------------------------------------------------------------
+export const DEFAULT_FUNCTION_TIME_LIMIT_MS = 26_000;
+export const SAFETY_MS = 1_500;
+
+export function functionTimeLimitMs(): number {
+  const n = Number(readEnv("FUNCTION_TIME_LIMIT_MS"));
+  return Number.isInteger(n) && n >= 2_000 && n <= 900_000 ? n : DEFAULT_FUNCTION_TIME_LIMIT_MS;
+}
+
+/** Milliseconds left for upstream work in a request that started at t0 (Date.now() at handler entry). */
+export function remainingMs(t0: number, now = Date.now()): number {
+  return Math.max(1_000, functionTimeLimitMs() - SAFETY_MS - (now - t0));
+}
+
+/** AbortSignal for the rest of the request; `cap` lowers it further (e.g. a job step's own budget). */
+export function deadlineSignal(t0: number, cap = Infinity): AbortSignal {
+  return AbortSignal.timeout(Math.min(cap, remainingMs(t0)));
+}

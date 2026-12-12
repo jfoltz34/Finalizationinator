@@ -245,7 +245,7 @@ async function mfaView() {
   if (error || !data?.totp) return show(heading('Set up two-step verification'), h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, MSG.retry)), signOutBtn);
   finish(data.id);
   const qr = data.totp.qr_code;
-  const secret = h('input', { id: 'secret', class: 'secret', readonly: true, value: data.totp.secret, 'aria-label': 'Setup key', autocomplete: 'off' });
+  const secret = h('input', { id: 'secret', type: 'text', class: 'secret', readonly: true, value: data.totp.secret, 'aria-label': 'Setup key', autocomplete: 'off' });
   const copied = h('span', { role: 'status', 'aria-live': 'polite', class: 'copied' });
   show(heading('Set up two-step verification'),
     h('ol', { class: 'steps' },

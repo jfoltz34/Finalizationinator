@@ -21,7 +21,7 @@ Applies to: `supabase/migrations/20261212000000_profiles.sql` (B2), `requireRole
 
 ## Finding: revoke **all**, not just insert/update/delete (tested in example 01)
 - B-7/ADR-005 write `revoke insert, update, delete on public.profiles from anon, authenticated`. On a project with Supabase's default grants, that **leaves `TRUNCATE`, `REFERENCES`, `TRIGGER` to both roles and `SELECT` to `anon`**. RLS does not apply to `TRUNCATE`. Running example 01 with the literal B-7 revoke: `truncate public.profiles` as `authenticated` **succeeds** (5 tests fail).
-- PostgREST exposes no TRUNCATE, so this is defence in depth, not an open hole. The fix is one line and matches the RLS guide: `revoke all on table public.profiles from anon, authenticated; grant select on table public.profiles to authenticated;`. Routed to B2 / security-expert.
+- PostgREST exposes no TRUNCATE, so this is defence in depth, not an open hole. The fix matches the RLS guide: `revoke all on table public.profiles from anon, authenticated; grant select on table public.profiles to authenticated;`. **B2's committed migration already does this** (checked 2026-12-12); ADR-005's wording is the narrower form.
 - Whether a new hosted project still has the default grants is **[verify]**: the guide says "projects that still grant…", so newer projects may not. The `revoke all` form is correct either way.
 
 ## How `requireRole` reads the role

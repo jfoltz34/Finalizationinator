@@ -382,8 +382,11 @@ export async function requireConsole(req: Request): Promise<{ user: AuthUser; ro
       route,
       requestId: req.headers.get("x-nf-request-id"),
       data: {},
-    });
-    if (!ok) throw unavailable("break_glass_audit_failed"); // no unaudited break-glass
+    }, { required: true });
+    if (!ok) { // no unaudited break-glass (R3 finding 4)
+      logAuth("auth.unavailable", "break_glass_audit_failed");
+      throw new HttpError(503, "audit_unavailable", { "Retry-After": RETRY_AFTER_UNAVAILABLE });
+    }
   }
   return { user, role, breakGlass };
 }
@@ -463,8 +466,15 @@ export function setAuditSink(fn: AuditSink | null): void {
   auditSink = fn;
 }
 
-/** Writes an audit event. Returns false only if a writer exists and failed. Never throws. */
-async function emitAudit(event: AuthAuditEvent, opts: { onceKey?: string } = {}): Promise<boolean> {
+type AuditLoader = () => Promise<{ writeAudit?: AuditSink }>;
+const defaultAuditLoader: AuditLoader = () => import("./audit.mts") as Promise<{ writeAudit?: AuditSink }>;
+let auditLoader: AuditLoader = defaultAuditLoader;
+
+/**
+ * Writes an audit event. Never throws. Returns false if the write failed, or, with `required` (break-glass),
+ * if no audit writer could be loaded: a log line is not an audit record.
+ */
+async function emitAudit(event: AuthAuditEvent, opts: { onceKey?: string; required?: boolean } = {}): Promise<boolean> {
   if (opts.onceKey) {
     if (auditedOnce.has(opts.onceKey)) return true;
     auditedOnce.add(opts.onceKey);
@@ -472,13 +482,13 @@ async function emitAudit(event: AuthAuditEvent, opts: { onceKey?: string } = {})
   let sink = auditSink;
   if (!sink) {
     try {
-      const mod = (await import("./audit.mts")) as { writeAudit?: AuditSink };
+      const mod = await auditLoader();
       if (typeof mod.writeAudit === "function") sink = mod.writeAudit;
     } catch { /* audit module not present yet: fall back to the log line below */ }
   }
   if (!sink) {
     console.warn(JSON.stringify({ level: "warn", evt: "audit.fallback", audit: event }));
-    return true;
+    return !opts.required;
   }
   try {
     await sink(event);
@@ -487,6 +497,11 @@ async function emitAudit(event: AuthAuditEvent, opts: { onceKey?: string } = {})
     logAuth("audit.write_failed", event.type);
     return false;
   }
+}
+
+/** Test hook: replace how ./audit.mts is loaded (null restores the default dynamic import). */
+export function __setAuditLoaderForTests(fn: AuditLoader | null): void {
+  auditLoader = fn ?? defaultAuditLoader;
 }
 
 /** Test hook: forget the cached JWKS and once-only audit markers. Roles are never cached. */

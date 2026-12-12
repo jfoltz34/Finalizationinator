@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { HttpError, requireUser, toResponse, __resetAuthCachesForTests } from "../../netlify/functions/_lib/auth.mts";
 import {
-  FORBIDDEN_ENV_NAMES, PINNED_SUPABASE_URL, loadAuthConfig, requireAal2, resolveUpstreamBaseUrl, __resetConfigCacheForTests,
+  FORBIDDEN_ENV_NAMES, PINNED_SUPABASE_URL, deployContext, isProductionContext, loadAuthConfig, requireAal2, resolveUpstreamBaseUrl, __resetConfigCacheForTests,
 } from "../../netlify/functions/_lib/config.mts";
 import { expectHttpError, req } from "./helpers.mjs";
 
@@ -110,6 +110,26 @@ describe("config reader", () => {
   it("SUPABASE_JWT_VERIFY accepts only auto|jwks|getuser", () => {
     for (const ok of ["auto", "jwks", "getuser"]) { vi.stubEnv("SUPABASE_JWT_VERIFY", ok); expect(loadAuthConfig().ok).toBe(true); }
     for (const bad of ["AUTO", "hs256", "none", " jwks"]) { vi.stubEnv("SUPABASE_JWT_VERIFY", bad); expect(loadAuthConfig()).toEqual({ ok: false, problem: "jwt_verify_mode_invalid" }); }
+  });
+
+  it("R3-5 a missing CONTEXT is production on Netlify (NETLIFY=true or SITE_ID), dev elsewhere", () => {
+    vi.stubEnv("CONTEXT", "");
+    vi.stubEnv("NETLIFY", "");
+    vi.stubEnv("SITE_ID", "");
+    expect(deployContext()).toBe("dev");
+    vi.stubEnv("GITHUB_API_URL", "http://127.0.0.1:54323");
+    expect(resolveUpstreamBaseUrl("GITHUB_API_URL", "https://api.github.com")).toMatchObject({ url: "http://127.0.0.1:54323", overridden: true });
+    for (const [k, v] of [["NETLIFY", "true"], ["SITE_ID", "dummy-site-id"]]) {
+      vi.stubEnv("NETLIFY", ""); vi.stubEnv("SITE_ID", "");
+      vi.stubEnv(k, v);
+      expect(deployContext(), k).toBe("production");
+      expect(isProductionContext()).toBe(true);
+      expect(resolveUpstreamBaseUrl("GITHUB_API_URL", "https://api.github.com")).toEqual({ ok: true, url: "https://api.github.com", overridden: false, ignoredOverride: true });
+      vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+      expect(loadAuthConfig()).toEqual({ ok: false, problem: "supabase_url_not_pinned" }); // mock refused
+    }
+    vi.stubEnv("CONTEXT", "deploy-preview"); // an explicit CONTEXT always wins
+    expect(deployContext()).toBe("deploy-preview");
   });
 
   it("REQUIRE_AAL2 is off only for the exact string false", () => {
