@@ -60,12 +60,12 @@ describe("requireRole: role read live from profiles (SEC-AUTH-06)", () => {
     await expectHttpError(requireRole(u, ["super_admin"]), 403, "forbidden_role");
   });
 
-  it("ABUSE-15 PostgREST 500 -> 503 auth_unavailable; 401 -> 401 unauthorized; not an array -> 503", async () => {
+  it("ABUSE-15 any non-200 from PostgREST (500, 401, 403, 406) -> 503 auth_unavailable; not an array -> 503", async () => {
     const u = await userOf({ user: "admin", aal: "aal2" });
-    forceProfiles(500, { message: "boom" });
-    await expectHttpError(requireRole(u, ["super_admin"]), 503, "auth_unavailable");
-    forceProfiles(401, { message: "JWT invalid" });
-    await expectHttpError(requireRole(u, ["super_admin"]), 401, "unauthorized");
+    for (const status of [500, 401, 403, 406]) {
+      forceProfiles(status, { message: "x" });
+      await expectHttpError(requireRole(u, ["super_admin"]), 503, "auth_unavailable");
+    }
     forceProfiles(200, { id: TEST_USERS.admin.id, role: "super_admin" });
     await expectHttpError(requireRole(u, ["super_admin"]), 503, "auth_unavailable");
   });
@@ -127,6 +127,10 @@ describe("requireConsole", () => {
     const token = mock.mint({ user: "admin", aal: "aal1" });
     const r = await requireConsole(req(token, { url: "http://localhost:8888/api/agents" }));
     expect(r.breakGlass).toBe(true);
+    await requireConsole(req(token, { url: "http://localhost:8888/api/proposals/prp_01J0000000000000000000000/approve" }));
+    await requireConsole(req(token, { url: "http://localhost:8888/api/agents/sloane-x/chat" }));
+    expect(events.slice(1).map((e) => e.route)).toEqual(["/api/proposals/:id/approve", "/api/agents/:name/chat"]);
+    events.splice(1);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: "aal2_break_glass", userId: TEST_USERS.admin.id, role: "super_admin", aal: "aal1", route: "/api/agents" });
     expect(JSON.stringify(events[0])).not.toContain(token.split(".")[1]);

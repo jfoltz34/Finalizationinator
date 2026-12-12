@@ -103,7 +103,7 @@ Every non-2xx JSON response is:
 |---|---|---|---|
 | 400 | `invalid_json` | body isn't JSON | — |
 | 400 | `invalid_request` | body or query fails the route's schema | — |
-| 401 | `unauthorized` | no/malformed Bearer, bad signature, wrong `iss`/`aud`/`role` claim, expired, getUser rejects, or PostgREST answers 401 | SEC-AUTH-01..06 |
+| 401 | `unauthorized` | no/malformed Bearer, bad signature, wrong `iss`/`aud`/`role` claim, expired, or getUser rejects | SEC-AUTH-01..06 |
 | 403 | `forbidden_origin` | POST `Origin`/`Sec-Fetch-Site` check fails | SEC-WEB-02 |
 | 403 | `forbidden_role` | role not allowed, **or** the profile read returns 0 rows, 2+ rows or an unknown role | SEC-AUTH-06, -07 |
 | 403 | `mfa_required` | role OK, `aal` ≠ `aal2` | SEC-AUTH-08 |
@@ -131,7 +131,7 @@ Every non-2xx JSON response is:
 | 502 | `upstream_error` | Claude, GitHub or Supabase answered with an error | — |
 | 502 | `github_auth_failed` | GitHub answered 401 (UI: "GitHub token expired or invalid; ask the owner to rotate it") | SEC-GH-03 |
 | 503 | `config_error` | missing required env, invalid `SUPABASE_JWT_VERIFY`, production `SUPABASE_URL` not the pinned host, a forbidden env name set, non-loopback override outside production | SEC-AUTH-05, SEC-ENV-03..05 |
-| 503 | `auth_unavailable` | JWKS (incl. empty JWKS in `jwks` mode), getUser or the profile read failed or timed out (fail closed) | SEC-AUTH-05, -06 |
+| 503 | `auth_unavailable` | JWKS (incl. empty JWKS in `jwks` mode), getUser failed or timed out, or the profiles read returned any non-`200` status (including `401`), a network error or a timeout (fail closed, §5) | SEC-AUTH-05, -06 |
 | 503 | `audit_unavailable` | the `approve_attempt` audit write failed; no commit | SEC-AUD-03 |
 | 504 | `upstream_timeout` | an upstream `AbortSignal.timeout` fired | — |
 
@@ -498,7 +498,7 @@ export interface AuthUser {
 /** 401 "unauthorized" | 503 "auth_unavailable" | 503 "config_error". forceGetUser adds a getUser call to the configured mode (Approve). */
 export function requireUser(req: Request, opts?: { forceGetUser?: boolean }): Promise<AuthUser>;
 
-/** Fresh profiles read. 403 "forbidden_role" | 403 "mfa_required" | 401 | 503.
+/** Fresh profiles read. 403 "forbidden_role" | 403 "mfa_required" | 503 "auth_unavailable" (any non-200 profiles read, §5).
  *  With opts.aal === "aal2": when REQUIRE_AAL2 === "false" (exact string) and !opts.strictAal, an aal1 user passes with breakGlass: true. */
 export function requireRole(user: AuthUser, roles: Role[], opts?: { aal?: "aal2"; strictAal?: boolean }): Promise<{ role: Role; breakGlass: boolean }>;
 

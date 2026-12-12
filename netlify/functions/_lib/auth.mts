@@ -303,7 +303,7 @@ export async function requireUser(req: Request, opts: { forceGetUser?: boolean }
   };
 }
 
-/** Fresh profiles read. 403 "forbidden_role" | 403 "mfa_required" | 401 | 503.
+/** Fresh profiles read. 403 "forbidden_role" | 403 "mfa_required" | 401 (bad user arg) | 503 "auth_unavailable" (any non-200).
  *  With opts.aal === "aal2": when REQUIRE_AAL2 === "false" (exact string) and !opts.strictAal, an aal1 user passes with breakGlass: true. */
 export async function requireRole(
   user: AuthUser,
@@ -326,8 +326,8 @@ export async function requireRole(
   }
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {});
-    if (res.status === 401) throw unauthorized("profile_401");
-    throw unavailable(`profile_status_${res.status}`); // never allow
+    // Any non-200, 401 included: the token was already verified, so a PostgREST refusal is an outage (docs/13 §5, R1).
+    throw unavailable(`profile_status_${res.status}`); // fail closed, never allow
   }
   let rows: unknown;
   try { rows = await res.json(); } catch { throw unavailable("profile_parse"); }
@@ -358,13 +358,22 @@ export async function requireRole(
   return { role, breakGlass };
 }
 
+/** The config.path pattern for an audit record (docs/13 §6.3): ids and agent names become :name / :id. */
+function routePattern(url: string): string | null {
+  let path: string;
+  try { path = new URL(url).pathname; } catch { return null; }
+  return path
+    .replace(/^\/api\/agents\/[^/]+\/(chat|jobs)\/?$/, "/api/agents/:name/$1")
+    .replace(/^\/api\/(jobs|proposals)\/[^/]+(\/(step|approve|reject))?\/?$/, "/api/$1/:id$2")
+    .slice(0, 100);
+}
+
 /** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }); writes the aal2_break_glass audit event when breakGlass is true. */
 export async function requireConsole(req: Request): Promise<{ user: AuthUser; role: Role; breakGlass: boolean }> {
   const user = await requireUser(req);
   const { role, breakGlass } = await requireRole(user, ["super_admin"], { aal: "aal2" });
   if (breakGlass) {
-    let route: string | null = null;
-    try { route = new URL(req.url).pathname.slice(0, 200); } catch { /* keep null */ }
+    const route = routePattern(req.url);
     const ok = await emitAudit({
       type: "aal2_break_glass",
       userId: user.userId,
