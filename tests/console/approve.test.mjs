@@ -54,6 +54,20 @@ async function storeRaw(overrides = {}, changes = [{ path: "docs/new.md", conten
   return p;
 }
 
+/** The GitHub mock's blob ids are not git's ("blob <content>" hashed), so W6 (A) recovery could never match there.
+ *  This spy rewrites `sha` in contents-API answers to the real git blob SHA-1 of the returned content. */
+async function realBlobShas() {
+  const { gitBlobSha } = await import("../../netlify/functions/_lib/github.mts");
+  const prev = globalThis.fetch;
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const res = await prev(url, init);
+    if ((init?.method ?? "GET") !== "GET" || !String(url).includes("/contents/") || res.status !== 200) return res;
+    const j = await res.json();
+    if (j?.type === "file" && typeof j.content === "string") j.sha = gitBlobSha(Buffer.from(j.content.replace(/\n/g, ""), "base64").toString("utf8"));
+    return new Response(JSON.stringify(j), { status: 200, headers: { "content-type": "application/json" } });
+  });
+}
+
 const approve = (id, body, { token = T.admin2, ...opts } = {}) =>
   approveFn(post(`/api/proposals/${id}/approve`, body, { token, ...opts }), ctx({ id }));
 const status = async (id) => (await prp.loadProposal(id)).p.status;
@@ -564,6 +578,7 @@ describe("W5 fixes: diff_truncated (D27), message rule (D24/Q-4), deadline-bound
     const rec = (await prp.loadProposal(p.id)).p;
     await getStore({ name: "proposals", consistency: "strong" }).setJSON(`dev:prp/${p.id}`, { ...rec, status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString(), failure: null });
     W.env();
+    await realBlobShas();
     const patchesBefore = ghPatches(W.gh).length;
     const again = await approve(p.id, { contentHash: p.contentHash });
     expect(again.status).toBe(200);
@@ -574,6 +589,39 @@ describe("W5 fixes: diff_truncated (D27), message rule (D24/Q-4), deadline-bound
     const committed = (await auditTypes()).find((e) => e.type === "approve_committed" && e.data.proposalId === p.id);
     expect(committed.data.recovered).toBe(true);
   }, 15_000);
+
+  it("W6 (A): HEAD carries our trailer but different content for a changed path → not recovered; the stale rule decides", async () => {
+    const p = await storeRaw({ status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString() }, [{ path: "docs/new.md", content: "# New\n" }]);
+    W.gh.pushOther("docs/new.md", "# Something else\n");
+    await realBlobShas(); // real ids, so only the content difference can stop recovery
+    W.gh.state.commits.get(W.gh.state.main).message = `Forged\n\nAgent: qa-engineer\nProposal: ${p.id}\nApproved-by: supabase-user ${ADMIN_ID}`;
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("stale");
+    expect(await status(p.id)).toBe("stale");
+    expect(ghPatches(W.gh)).toHaveLength(0);
+    expect((await auditTypes()).some((e) => e.type === "approve_committed" && e.data.proposalId === p.id)).toBe(false);
+  });
+
+  it("W6 (A): HEAD carries our trailer AND our exact content → committed (recovered), no new commit", async () => {
+    const p = await storeRaw({ status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString() }, [{ path: "docs/new.md", content: "# New\n" }]);
+    W.gh.pushOther("docs/new.md", "# New\n");
+    const sha = W.gh.state.main;
+    W.gh.state.commits.get(sha).message = `Add page\n\nAgent: qa-engineer\nProposal: ${p.id}\nApproved-by: supabase-user ${ADMIN_ID}`;
+    await realBlobShas();
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(200);
+    expect((await res.json()).commitSha).toBe(sha);
+    expect(ghPatches(W.gh)).toHaveLength(0);
+    expect(W.gh.state.main).toBe(sha);
+  });
+
+  it("gitBlobSha matches git's own blob ids", async () => {
+    const gh = await import("../../netlify/functions/_lib/github.mts");
+    expect(gh.gitBlobSha("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a"); // git hash-object of "hello\n"
+    expect(gh.gitBlobSha("")).toBe("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+    expect(gh.gitBlobSha("é\n")).toBe((await import("node:crypto")).createHash("sha1").update(Buffer.concat([Buffer.from("blob 3\0"), Buffer.from("é\n")])).digest("hex"));
+  });
 
   it("hasProposalTrailer matches only the exact server trailer line", async () => {
     const gh = await import("../../netlify/functions/_lib/github.mts");

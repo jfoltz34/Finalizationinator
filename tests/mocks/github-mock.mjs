@@ -21,10 +21,12 @@ export const DEFAULT_SEED = {
 };
 
 const sha1 = (s) => crypto.createHash("sha1").update(s).digest("hex");
+/** Real git blob id: sha1("blob <bytes>\0<content>"). */
+export const gitBlobSha = (content) => crypto.createHash("sha1").update(`blob ${Buffer.byteLength(content)}\0`).update(content).digest("hex");
 
 export async function startGitHubMock({ port = Number(process.env.GITHUB_MOCK_PORT ?? GITHUB_MOCK_PORT), token = TEST_GITHUB_TOKEN, repo = TEST_REPO, files = DEFAULT_SEED } = {}) {
   const state = {};
-  const putBlob = (content) => { const s = sha1(`blob ${content}`); state.blobs.set(s, content); return s; };
+  const putBlob = (content) => { const s = gitBlobSha(content); state.blobs.set(s, content); return s; };
   const putTree = (map) => { const s = sha1(`tree ${JSON.stringify([...map].sort())}`); state.trees.set(s, new Map(map)); return s; };
 
   function reset() {
@@ -122,7 +124,7 @@ export async function startGitHubMock({ port = Number(process.env.GITHUB_MOCK_PO
     if (req.method === "GET" && r.startsWith("contents/")) {
       const path = decodeURIComponent(r.slice("contents/".length)).replace(/\/$/, "");
       const f = filesOnMain();
-      if (path in f) return sendJson(res, 200, { type: "file", encoding: "base64", name: path.split("/").pop(), path, sha: sha1(`blob ${f[path]}`), size: Buffer.byteLength(f[path]), content: Buffer.from(f[path]).toString("base64") });
+      if (path in f) return sendJson(res, 200, { type: "file", encoding: "base64", name: path.split("/").pop(), path, sha: gitBlobSha(f[path]), size: Buffer.byteLength(f[path]), content: Buffer.from(f[path]).toString("base64") });
       const kids = Object.keys(f).filter((k) => k.startsWith(`${path}/`));
       if (!kids.length) return sendJson(res, 404, { message: "Not Found" });
       const names = new Map(); for (const k of kids) { const rest = k.slice(path.length + 1); const [first, ...more] = rest.split("/"); names.set(first, more.length ? "dir" : "file"); }
