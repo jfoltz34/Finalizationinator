@@ -1,0 +1,33 @@
+# Netlify Free plan (ADR-002). Push to main = production deploy (ADR-001).
+# No secrets here: env vars are set in the Netlify UI (Functions scope), see docs/04-netlify-architecture.md.
+# The Content-Security-Policy is NOT set here: scripts/write-headers.mjs writes it into dist/_headers
+# at build time (L-8) because it embeds the Supabase origin from VITE_SUPABASE_URL.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    Permissions-Policy = "camera=(self), geolocation=()"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
