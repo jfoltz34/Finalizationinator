@@ -89,16 +89,22 @@ export async function consumeLink() {
   consumed = true;
   let error;
   let recovery = false;
-  if (code) {
-    const res = await supabase.auth.exchangeCodeForSession(code);
-    error = res.error;
-    recovery = res.data?.redirectType === 'recovery';
-  } else if (OTP_TYPES.has(type)) {
-    ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
-    recovery = type === 'recovery';
-  } else error = { status: 400 };
-  // Drop ?code= (and token_hash) after ANY outcome, keeping the mode: a spent code must never stay in the bar.
-  history.replaceState(null, '', `/auth/?mode=${encodeURIComponent(q.get('mode') || 'callback')}`);
+  try {
+    if (code) {
+      const res = await supabase.auth.exchangeCodeForSession(code);
+      error = res.error;
+      recovery = res.data?.redirectType === 'recovery';
+    } else if (OTP_TYPES.has(type)) {
+      ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
+      recovery = type === 'recovery';
+    } else error = { status: 400 };
+  } catch (err) {
+    error = err ?? { status: 0 }; // a throw is a failed exchange, never a reason to leave the code in the bar
+    recovery = false;
+  } finally {
+    // Drop ?code= (and token_hash) after ANY outcome, keeping the mode: a spent code must never stay in the bar.
+    history.replaceState(null, '', `/auth/?mode=${encodeURIComponent(q.get('mode') || 'callback')}`);
+  }
   if (!error && recovery) setRecoveryPending(true);
   // No PKCE verifier here means the link was opened in another browser or device. For a signup
   // confirmation the email is already confirmed by then, so the page can say so.

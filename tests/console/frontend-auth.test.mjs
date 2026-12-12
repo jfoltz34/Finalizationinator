@@ -108,4 +108,17 @@ describe('Sloane D7-3: ?code= is dropped after ANY exchange outcome', () => {
     await f.consumeLink();
     expect(history.replaceState).toHaveBeenCalledWith(null, '', '/auth/?mode=callback');
   });
+  test.each([
+    ['exchange throws', { exchangeCodeForSession: async () => { throw new Error('network'); } }, '?mode=callback&code=abc'],
+    ['verifyOtp throws', { verifyOtp: async () => { throw new Error('boom'); } }, '?mode=reset&token_hash=h&type=recovery'],
+  ])('%s: the URL is still cleaned and the result is a failure', async (_n, auth, search) => {
+    vi.stubGlobal('location', { search, hash: '', origin: 'x', pathname: '/auth/' });
+    const f = await load(auth);
+    const r = await f.consumeLink();
+    expect(r.ok).toBe(false);
+    expect(r.recovery).toBe(false);
+    expect(history.replaceState).toHaveBeenCalledTimes(1);
+    expect(history.replaceState.mock.calls[0][2]).not.toMatch(/code=|token_hash=/);
+    expect(f.recoveryPending()).toBe(false);
+  });
 });

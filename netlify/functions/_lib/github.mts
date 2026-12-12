@@ -15,6 +15,7 @@ import { HttpError } from "./auth.mts";
 import { DEFAULT_GITHUB_API_URL, isProductionContext, readEnv, resolveUpstreamBaseUrl } from "./config.mts";
 import { tryAudit } from "./audit.mts";
 import { MODE } from "./allowlist.mts";
+import { createHash } from "node:crypto";
 
 export const DEFAULT_REPO = "jfoltz34/Finalizationinator";
 export const BRANCH = "main";
@@ -192,7 +193,10 @@ export async function commitToMain(
       const headCommit = await gh(cfg, "GET", `git/commits/${head}`, signal);
       // Q-6 (optional part): main already carries THIS proposal (an earlier attempt's PATCH landed but was not
       // recorded) → committed, recovered. Only the exact trailer line the server writes counts.
-      if (head !== args.baseCommit && args.proposalId && hasProposalTrailer(headCommit?.message, args.proposalId)) {
+      // W6 (A): the trailer alone is not enough; HEAD must also hold exactly our content for every changed path.
+      // Otherwise fall through to the stale rule.
+      if (head !== args.baseCommit && args.proposalId && hasProposalTrailer(headCommit?.message, args.proposalId)
+        && await headHoldsOurContent(cfg, head, args.changes, signal)) {
         return { kind: "committed", commitSha: head, head, recovered: true };
       }
       if (head !== args.baseCommit && await touchedFilesChanged(cfg, head, args.changes, signal)) return { kind: "stale", head };
@@ -240,6 +244,21 @@ export async function commitToMain(
 }
 
 const MIN_REREAD_MS = 200;
+
+/** Git blob SHA-1 of UTF-8 text: sha1("blob <byte length>\0" + bytes). */
+export function gitBlobSha(content: string): string {
+  const bytes = Buffer.from(content, "utf8");
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+}
+
+/** True only if every changed path at `ref` is a file whose blob SHA equals the SHA of our stored content. */
+async function headHoldsOurContent(cfg: GitHubConfig, ref: string, changes: CommitChange[], signal: AbortSignal): Promise<boolean> {
+  for (const c of changes) {
+    const f = await getFile(cfg, c.path, ref, signal);
+    if (f.kind !== "file" || f.sha !== gitBlobSha(c.content)) return false;
+  }
+  return true;
+}
 
 /** True if a commit message has the exact server trailer line `Proposal: <id>` (after the blank line). */
 export function hasProposalTrailer(message: unknown, proposalId: string): boolean {

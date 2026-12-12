@@ -7,7 +7,7 @@ import { TEST_ENV, PORTS, APP_URL } from "./tests/setup/env.test.mjs";
 const launchOptions = { executablePath: process.env.PW_CHROMIUM || undefined };
 // `npm run start:test` = build with the forced test env (webServer.env) + scripts/dev-local.mjs on 8888 (netlify dev does not run in the sandbox).
 // A quiet port set (E2E_PORT_BASE) never reuses a server: it must be ours.
-const reuse = !process.env.CI && !process.env.E2E_PORT_BASE;
+const reuse = process.env.E2E_REUSE === "1" && !process.env.CI; // opt-in only: a server already on the port may have been started with real env
 // start:test forces the dummy env (mock Supabase URL, fake keys) and builds against it; .env.local is never what the pages use.
 const appCommand = process.env.PW_APP_COMMAND || "npm run start:test";
 
