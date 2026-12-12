@@ -27,7 +27,8 @@ const cachedPaths = (page) => page.evaluate(async () => {
 
 test("manifest links, theme colour and apple icon are on every page", async ({ page }) => {
   for (const path of ["/", "/auth/", "/how-it-works/", "/resources/"]) {
-    await page.goto(path);
+    // the first-claim reload can abort a navigation in flight; retry once
+    await page.goto(path).catch(async () => { await page.waitForTimeout(800); await page.goto(path); });
     await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
     const themes = page.locator('meta[name="theme-color"]'); // two, media-scoped: light and dark
     await expect(themes).toHaveCount(2);

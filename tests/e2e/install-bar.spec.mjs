@@ -66,7 +66,10 @@ test("iOS help card shows only on / and /auth/: never on /resources/, /how-it-wo
   for (const path of ["/resources/", "/how-it-works/", "/agents/"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
-    await expect(page.locator("#pwa-ios-help"), path).toHaveCount(0);
+    await page.waitForTimeout(600); // /agents/ sends a signed-out visitor to /auth/, where the card is allowed
+    const landed = new URL(page.url()).pathname;
+    if (/^\/(auth\/)?$/.test(landed)) continue;
+    await expect(page.locator("#pwa-ios-help"), `${path} -> ${landed}`).toHaveCount(0);
   }
   await open(page, "/auth/?mode=signin");
   await expect(page.locator("#pwa-ios-help")).toBeVisible();

@@ -86,5 +86,5 @@ test("the e2e build never talks to, or embeds, the live Supabase project", async
   for (const path of ROUTES) { await page.goto(path); await page.waitForLoadState("networkidle"); }
   expect([...hosts].filter((h) => /supabase\.co$/i.test(h))).toEqual([]);
   // the CSP meta is not in HTML; only .js/.css bodies are checked for the project URL (pages may name supabase.co in prose)
-  expect(bodies.filter((b) => !b.trimStart().startsWith("<!doctype")).join("\n")).not.toMatch(/hifazyjrnbhkchlrzyqq|supabase\.co/i);
+  expect(bodies.filter((b) => !b.trimStart().startsWith("<!doctype")).join("\n")).not.toMatch(/hifazyjrnbhkchlrzyqq/i); // supabase-js itself names supabase.co in its source, so only the live project ref is checked in bodies
 });
