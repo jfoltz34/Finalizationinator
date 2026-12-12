@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Step-by-step guide - Supplement Export QA</title>
+    <meta name="description" content="From a new Supabase project to your first approved change, and how to roll back." />
+    <meta name="theme-color" content="#0b5394" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png" />
+    <script type="module" src="/src/pages/guide/guide.js"></script>
+  </head>
+  <body>
+    <div id="site-header" class="site-header"></div>
+    <main id="main" class="container prose" tabindex="-1">
+      <h1>Step-by-step guide</h1>
+      <p class="lead">From an empty Supabase project to your first approved change. Steps 1 to 6 are done once by the owner; steps 7 to 12 are for every day. Details and the exact settings are in <code>docs/11-supabase-auth.md</code> and <code>docs/04-netlify-architecture.md</code> in the repository.</p>
+      <p>Never paste a secret into chat, a commit or a document. Only the project URL and the <em>publishable</em> key are ever used by this app. The Supabase secret and admin keys are never used.</p>
+
+      <ol class="guide">
+        <li>
+          <h2>Set up the Supabase project</h2>
+          <p>In the Supabase dashboard:</p>
+          <ul>
+            <li><strong>Authentication, URL Configuration:</strong> set the Site URL to your production site, and add exactly these redirect URLs: <code>https://&lt;your-site&gt;/auth/?mode=callback</code> and <code>https://&lt;your-site&gt;/auth/?mode=reset</code> (plus the same two on <code>http://localhost:8888</code> for local work). No wildcards.</li>
+            <li><strong>Sign In / Providers:</strong> email on with <em>Confirm email</em> on; anonymous sign-ins off; minimum password length 12.</li>
+            <li><strong>Multi-Factor:</strong> TOTP enabled.</li>
+            <li><strong>SMTP:</strong> set up custom SMTP before real users arrive; the built-in email service is very limited.</li>
+            <li><strong>Settings, JWT Keys:</strong> switch to the new asymmetric (ES256) signing key. With the old shared secret every API call is rejected with 401.</li>
+            <li><strong>Settings, API Keys:</strong> copy the project URL and the <em>publishable</em> key for step 4.</li>
+          </ul>
+        </li>
+        <li>
+          <h2>Run the migration in the SQL editor</h2>
+          <p>Open <strong>SQL Editor</strong>, paste the whole of <code>supabase/migrations/20261212000000_profiles.sql</code> from the repository, and run it. It creates the <code>profiles</code> table (role <code>user</code> or <code>super_admin</code>), switches row-level security on, and adds a trigger that gives every new account the role <code>user</code>. If people signed up before this step, run the backfill line in docs/11 section 7.1.</p>
+        </li>
+        <li>
+          <h2>Turn on Google sign-in</h2>
+          <p>In Google Cloud, create a <em>Web application</em> OAuth client. Its authorised redirect URI is the Supabase callback shown in docs/11 section 7.3. Paste the client ID and secret into <strong>Supabase, Providers, Google</strong> only, and nowhere else.</p>
+        </li>
+        <li>
+          <h2>Set the Netlify environment variables</h2>
+          <p>In <strong>Site configuration, Environment variables</strong>:</p>
+          <ul>
+            <li>Builds scope: <code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.</li>
+            <li>Functions scope: <code>SUPABASE_URL</code>, <code>SUPABASE_PUBLISHABLE_KEY</code>, the Anthropic API key (set a spend limit in the Claude console), <code>GITHUB_REPO</code> and the GitHub token. The exact variable names are in docs/04 section 5 and <code>.env.example</code>.</li>
+            <li>The GitHub token is a fine-grained token: Contents read and write on this repository only, expiring in 90 days or less, set for the production context only.</li>
+            <li>Also in Netlify: switch Deploy Previews and branch deploys <strong>off</strong>.</li>
+          </ul>
+        </li>
+        <li>
+          <h2>Deploy</h2>
+          <p>Trigger a deploy of <code>main</code>. Then check that the page headers include a <code>connect-src</code> that allows your Supabase project, and that there is exactly one <code>Strict-Transport-Security</code> header. If the first build fails the secrets scan, see docs/04 section 5 [verify].</p>
+        </li>
+        <li>
+          <h2>Create your account</h2>
+          <p>Open <a href="/auth/?mode=signup">Create an account</a> (or use <strong>Continue with Google</strong> on the <a href="/">home page</a>). For email accounts, open the link in the confirmation email in the same browser, then sign in.</p>
+        </li>
+        <li>
+          <h2>Promote the first super_admin (owner only)</h2>
+          <p>Only the owner can do this, in the Supabase SQL editor, using your user id from <strong>Authentication, Users</strong>:</p>
+          <p><code>update public.profiles set role = 'super_admin' where id = '&lt;your-user-id&gt;' returning id, role;</code></p>
+          <p>It must return exactly one row. Write the change in the assignment log (docs/11 section 6).</p>
+        </li>
+        <li>
+          <h2>Set up two-step verification</h2>
+          <p>Open <a href="/auth/?mode=mfa">Two-step verification</a>. Scan the QR code with an authenticator app, or type the setup key, then enter the 6-digit code. The console stays closed until you have done this, and every new sign-in asks for a code.</p>
+        </li>
+        <li>
+          <h2>Chat with an agent</h2>
+          <p>Open <a href="/agents/">Agents</a>, pick an expert and ask a question. Replies stream in. <strong>Stop</strong> ends a reply. For longer work tick <strong>Run as task</strong>; the app then works in small steps and you can leave the tab open.</p>
+        </li>
+        <li>
+          <h2>Review a proposal</h2>
+          <p>An agent never changes the site itself. When it has a change, a <strong>Review proposal</strong> link appears. The page shows the reason, the base commit, and for each file the exact diff (added lines start with +, removed lines with a minus sign), whether the path is allowed, and whether it is an executable change that runs in every visitor's browser. Security flags need a second confirmation.</p>
+        </li>
+        <li>
+          <h2>Approve</h2>
+          <p>Press <strong>Approve</strong>, read "Commit N files to main and redeploy the live site", enter a fresh code from your authenticator app, and confirm. The server re-checks who you are, that nothing changed, and that <code>main</code> has not moved, then makes one commit. Netlify redeploys automatically; the proposal then shows a link to the commit. <strong>Reject</strong> discards it.</p>
+        </li>
+        <li>
+          <h2>Roll back</h2>
+          <p>If a change causes trouble: in Netlify, open <strong>Deploys</strong>, choose the last good deploy and press <strong>Publish deploy</strong>. That restores the site in seconds. Then undo the commit in GitHub (<em>Revert</em> on the commit) so the next build matches. Tell the lead and write down what happened.</p>
+        </li>
+      </ol>
+      <p>Lost your authenticator? See docs/11 section 9. More background: <a href="/how-it-works/">How it works</a> and <a href="/resources/">Resources</a>.</p>
+    </main>
+    <div id="site-footer" class="site-footer"></div>
+  </body>
+</html>
