@@ -1,49 +1,51 @@
-// Fixed-window rate limits in Blobs (docs/13 §2.6, docs/07 §6). Key: ratelimit store, <ctx>/<bucket>/<subject>/<window start s>.
-// Counters use conditional writes (onlyIfNew / onlyIfMatch) as compare-and-swap; on the local Blobs server
-// these were not proven atomic under concurrency, so treat counts as best effort [verify on the live service].
-// Fail mode: CLOSED. If the counter can't be read or written, the request is refused (500 internal).
+// Fixed-window rate limits in Blobs (docs/13 v2 §2.6, docs/07 §6 SEC-RL-01/-02).
+// Store "ratelimit", key ${ctx}:rl:<kind>:<subject>:<windowStart epoch s>, value { count }.
+// Counters use conditional writes (onlyIfNew / onlyIfMatch) as compare-and-swap. The local Blobs server did not
+// prove these atomic under concurrency, so treat counts as best effort [verify on the live service].
+// Fail mode: CLOSED. If a counter can't be read or written, the request is refused (500 internal).
 import { HttpError } from "./auth.mts";
 import { ctxKey, stateStore } from "./blobs.mts";
 import { tryAudit } from "./audit.mts";
 
-export const BUCKETS = Object.freeze({
-  read: { limit: 600, windowS: 3600 },
-  chat: { limit: 30, windowS: 3600 },
-  job_create: { limit: 10, windowS: 3600 },
-  job_step: { limit: 240, windowS: 3600 },
+export const LIMITS = Object.freeze({
+  authfail: { limit: 30, windowS: 600 },   // per IP, any gated route ending in 401 (SEC-RL-01)
+  read: { limit: 300, windowS: 3600 },
+  chat: { limit: 30, windowS: 3600 },      // SEC-RL-02
+  jobs: { limit: 10, windowS: 3600 },
+  step: { limit: 240, windowS: 3600 },
   approve: { limit: 10, windowS: 3600 },
   reject: { limit: 30, windowS: 3600 },
-  auth_fail: { limit: 60, windowS: 600 }, // per IP
 });
-export type Bucket = keyof typeof BUCKETS;
+export type Kind = keyof typeof LIMITS;
 
-const SUBJECT_RE = /^[A-Za-z0-9:._-]{1,64}$/;
-
-function subjectPart(subject: string): string {
-  // user ids are UUIDs; IPs may contain ":" (IPv6). Anything else is hashed into a safe token.
-  return SUBJECT_RE.test(subject) ? subject : "h-" + Buffer.from(subject).toString("base64url").slice(0, 48);
+/** User ids (UUID) pass as-is; anything else (an IP, IPv6 with ":") is base64url-encoded so it can't split the key. */
+export function subjectPart(subject: string): string {
+  return /^[A-Za-z0-9._-]{1,64}$/.test(subject) ? subject : "b64-" + Buffer.from(subject).toString("base64url").slice(0, 64);
 }
 
-function windowOf(bucket: Bucket, now: number) {
-  const { windowS } = BUCKETS[bucket];
-  const start = Math.floor(now / 1000 / windowS) * windowS;
-  return { start, retryAfter: Math.max(1, start + windowS - Math.floor(now / 1000)) };
+export function windowOf(kind: Kind, now = Date.now()) {
+  const { windowS } = LIMITS[kind];
+  const nowS = Math.floor(now / 1000);
+  const start = Math.floor(nowS / windowS) * windowS;
+  return { start, retryAfter: Math.max(1, start + windowS - nowS) };
 }
+
+const keyOf = (kind: Kind, subject: string, start: number) => ctxKey(`rl:${kind}:${subjectPart(subject)}:${start}`);
 
 /** Reads the count without changing it. */
-export async function peek(bucket: Bucket, subject: string, now = Date.now()): Promise<{ count: number; retryAfter: number }> {
-  const { start, retryAfter } = windowOf(bucket, now);
-  try {
-    const v = await stateStore("ratelimit").get(ctxKey(bucket, subjectPart(subject), String(start)), { type: "json" });
-    return { count: typeof v?.count === "number" ? v.count : 0, retryAfter };
-  } catch { throw new HttpError(500, "internal"); }
+export async function peek(kind: Kind, subject: string, now = Date.now()): Promise<{ count: number; retryAfter: number }> {
+  const { start, retryAfter } = windowOf(kind, now);
+  let v: { count?: unknown } | null;
+  try { v = await stateStore("ratelimit").get(keyOf(kind, subject, start), { type: "json" }); }
+  catch { throw new HttpError(500, "internal"); }
+  return { count: typeof v?.count === "number" ? v.count : 0, retryAfter };
 }
 
-/** Increments the counter; returns the new count. Up to 5 CAS attempts. */
-export async function increment(bucket: Bucket, subject: string, now = Date.now()): Promise<{ count: number; retryAfter: number }> {
-  const { start, retryAfter } = windowOf(bucket, now);
+/** Adds one; returns the new count. Up to 5 compare-and-swap attempts, then fails closed. */
+export async function increment(kind: Kind, subject: string, now = Date.now()): Promise<{ count: number; retryAfter: number }> {
+  const { start, retryAfter } = windowOf(kind, now);
   const store = stateStore("ratelimit");
-  const key = ctxKey(bucket, subjectPart(subject), String(start));
+  const key = keyOf(kind, subject, start);
   try {
     for (let i = 0; i < 5; i++) {
       const cur = await store.getWithMetadata(key, { type: "json" });
@@ -57,30 +59,29 @@ export async function increment(bucket: Bucket, subject: string, now = Date.now(
   throw new HttpError(500, "internal");
 }
 
-/**
- * Counts one request and throws 429 rate_limited (Retry-After) once the bucket is over its limit.
- * The request that would exceed the limit is refused and the window's remaining seconds are returned.
- */
-export async function enforce(bucket: Bucket, subject: string, requestId: string, actor: { userId: string; role: string | null; aal: string | null } | null = null): Promise<void> {
-  const { count, retryAfter } = await increment(bucket, subject);
-  if (count > BUCKETS[bucket].limit) {
-    await tryAudit({ type: "ratelimit.hit", outcome: "denied", code: "rate_limited", requestId, actor });
+export interface LimitActor { userId: string; role?: string | null; aal?: string | null }
+
+/** Counts one request for a user; past the limit → 429 rate_limited with Retry-After, audited. */
+export async function enforce(kind: Kind, actor: LimitActor, requestId: string, route: string): Promise<void> {
+  const { count, retryAfter } = await increment(kind, actor.userId);
+  if (count > LIMITS[kind].limit) {
+    await tryAudit({ type: "rate_limited", requestId, route, actor, outcome: "denied", code: "rate_limited", data: { kind } });
     throw new HttpError(429, "rate_limited", { "Retry-After": String(retryAfter) });
   }
 }
 
-/** auth_fail (per IP): call BEFORE any token work. 429 if this IP already ended in 401 too often. */
-export async function checkAuthFailIp(ip: string | undefined, requestId: string): Promise<void> {
+/** §2.3 step 4: before any token work, refuse an IP that already ended in 401 too often (SEC-RL-01). */
+export async function checkAuthFail(ip: string | undefined, requestId: string, route: string): Promise<void> {
   if (!ip) return;
-  const { count, retryAfter } = await peek("auth_fail", ip);
-  if (count >= BUCKETS.auth_fail.limit) {
-    await tryAudit({ type: "ratelimit.hit", outcome: "denied", code: "rate_limited", requestId });
+  const { count, retryAfter } = await peek("authfail", ip);
+  if (count >= LIMITS.authfail.limit) {
+    await tryAudit({ type: "rate_limited", requestId, route, outcome: "denied", code: "rate_limited", ip, data: { kind: "authfail" } });
     throw new HttpError(429, "rate_limited", { "Retry-After": String(retryAfter) });
   }
 }
 
-/** auth_fail: call when a request ends in 401. Best effort (never masks the 401). */
+/** Call when a gated request ends in 401. Best effort: never masks the 401. */
 export async function noteAuthFail(ip: string | undefined): Promise<void> {
   if (!ip) return;
-  try { await increment("auth_fail", ip); } catch { /* best effort */ }
+  try { await increment("authfail", ip); } catch { /* best effort */ }
 }

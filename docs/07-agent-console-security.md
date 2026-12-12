@@ -192,7 +192,7 @@ export const DENY = [
 | **SEC-ENV-07** Rotation | `GITHUB_TOKEN` ≤ 90 days; `ANTHROPIC_API_KEY` on suspicion or staff change; publishable key rotation in Supabase API Keys [S9]; JWT signing keys at least yearly [S1]. Order on a leak: revoke → rotate → redeploy → audit usage. |
 
 ### 5.2 Headers (L-8)
-**SEC-HDR-01 CSP.** Generated at build by `scripts/write-headers.mjs` into `dist/_headers`, applied to `/*`, with `<SUPABASE_ORIGIN>` = `new URL(VITE_SUPABASE_URL).origin` (production: `https://hifazyjrnbhkchlrzyqq.supabase.co`; tests: `http://localhost:54321`). No CSP in `netlify.toml`, no `<meta>` CSP. Exact value:
+**SEC-HDR-01 CSP.** Generated at build by `scripts/write-headers.mjs` into `dist/_headers`, applied to `/*`, with `<SUPABASE_ORIGIN>` = `new URL(VITE_SUPABASE_URL).origin` (production: `https://hifazyjrnbhkchlrzyqq.supabase.co`; tests: `http://127.0.0.1:54321`, the loopback mock in TEST_ENV). In a production build (`CONTEXT === "production"`) the origin must be `https:` and equal the production host above, otherwise the build fails. No CSP in `netlify.toml`, no `<meta>` CSP. Exact value:
 ```
 Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' <SUPABASE_ORIGIN>; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; require-trusted-types-for 'script'
 ```
@@ -205,11 +205,11 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 ```
 X-Content-Type-Options: nosniff
 Referrer-Policy: same-origin
-Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
+Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
 Cross-Origin-Opener-Policy: same-origin
 Strict-Transport-Security: max-age=63072000; includeSubDomains
 ```
-`Referrer-Policy: same-origin` keeps `?code=` from the auth callback out of cross-origin `Referer`. HSTS: Netlify may already send it **[verify]**; never `preload` without review. `/sw.js` → `Cache-Control: no-cache`. `/manifest.webmanifest` → `Content-Type: application/manifest+json`.
+`camera=()` (R1, 2026-12-12): no shipped or planned feature calls `getUserMedia`; a label photo picked through `<input type="file">` uses the OS picker, which this policy does not govern **[verify]**. Re-open the camera only with a feature that needs it and a security review. `Referrer-Policy: same-origin` keeps `?code=` from the auth callback out of cross-origin `Referer`. HSTS: Netlify may already send it **[verify]**; never `preload` without review. `/sw.js` → `Cache-Control: no-cache`. `/manifest.webmanifest` → `Content-Type: application/manifest+json`.
 
 **SEC-HDR-03 function responses.** Every `/api/*` response (including 401/403/429/5xx and SSE) sets `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Content-Type`, from the shared helper in `_lib/http.mts`, because `_headers` may not apply to function responses **[verify]**.
 

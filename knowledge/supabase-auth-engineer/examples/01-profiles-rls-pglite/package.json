@@ -1,0 +1,10 @@
+{
+  "name": "kb-supabase-auth-01-profiles-rls-pglite",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3"
+  }
+}

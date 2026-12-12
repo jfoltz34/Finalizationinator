@@ -71,7 +71,7 @@ const RETRY_AFTER_UNAVAILABLE = "5";
 // ---------------------------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------------------------
-function unauthenticated(reason: string): HttpError {
+function unauthorized(reason: string): HttpError {
   logAuth("auth.reject", reason);
   return new HttpError(401, "unauthorized");
 }
@@ -120,18 +120,18 @@ function emailOf(v: unknown): string | undefined {
 /** Reads `Authorization: Bearer <jwt>` and checks its shape before any network call (SEC-AUTH-01). */
 function readBearer(req: Request): { token: string; header: Record<string, unknown>; payload: Record<string, unknown> } {
   const h = req.headers.get("authorization");
-  if (!h) throw unauthenticated("missing_header");
-  if (!h.startsWith("Bearer ")) throw unauthenticated("not_bearer");
+  if (!h) throw unauthorized("missing_header");
+  if (!h.startsWith("Bearer ")) throw unauthorized("not_bearer");
   const token = h.slice(7);
-  if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) throw unauthenticated("token_length");
-  if (!JWT_SHAPE.test(token)) throw unauthenticated("token_shape"); // also rejects alg:none (empty signature)
+  if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) throw unauthorized("token_length");
+  if (!JWT_SHAPE.test(token)) throw unauthorized("token_shape"); // also rejects alg:none (empty signature)
   const [h64, p64] = token.split(".");
   const header = decodePart(h64);
   const payload = decodePart(p64);
-  if (!header || !payload) throw unauthenticated("token_decode");
-  if (header.typ !== undefined && header.typ !== "JWT") throw unauthenticated("token_typ");
+  if (!header || !payload) throw unauthorized("token_decode");
+  if (header.typ !== undefined && header.typ !== "JWT") throw unauthorized("token_typ");
   const alg = header.alg;
-  if (alg !== "ES256" && alg !== "RS256") throw unauthenticated("alg_not_allowed"); // none, HS256 (alg confusion), PS*, ...
+  if (alg !== "ES256" && alg !== "RS256") throw unauthorized("alg_not_allowed"); // none, HS256 (alg confusion), PS*, ...
   return { token, header, payload };
 }
 
@@ -191,11 +191,11 @@ function kidKnown(entry: JwksEntry, kid: unknown, alg: unknown): boolean {
 
 /** Local verification with jose against the cached key set. Header jku/jwk/x5u/x5c are never used (local set only). */
 async function verifyWithJwks(cfg: AuthConfig, token: string, header: Record<string, unknown>, entry: JwksEntry): Promise<Record<string, unknown>> {
-  if (header.alg !== "ES256" && header.alg !== "RS256") throw unauthenticated("alg_not_asymmetric");
+  if (header.alg !== "ES256" && header.alg !== "RS256") throw unauthorized("alg_not_asymmetric");
   let e = entry;
   if (!kidKnown(e, header.kid, header.alg)) {
     e = await getJwks(cfg, { refetchForUnknownKid: true });
-    if (!kidKnown(e, header.kid, header.alg)) throw unauthenticated("unknown_kid");
+    if (!kidKnown(e, header.kid, header.alg)) throw unauthorized("unknown_kid");
   }
   try {
     const { payload } = await jwtVerify(token, e.set, {
@@ -208,7 +208,7 @@ async function verifyWithJwks(cfg: AuthConfig, token: string, header: Record<str
     return payload as Record<string, unknown>;
   } catch (err) {
     const code = (err as { code?: string })?.code ?? "verify_failed";
-    throw unauthenticated(code);
+    throw unauthorized(code);
   }
 }
 
@@ -229,66 +229,68 @@ async function getUser(cfg: AuthConfig, token: string): Promise<{ id: string; em
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {});
     if (res.status === 429 || res.status >= 500) throw unavailable(`getuser_status_${res.status}`);
-    throw unauthenticated(`getuser_status_${res.status}`); // 401 bad/expired/signed-out, 403 deleted user, ...
+    throw unauthorized(`getuser_status_${res.status}`); // 401 bad/expired/signed-out, 403 deleted user, ...
   }
   let body: { id?: unknown; email?: unknown };
   try { body = await res.json(); } catch { throw unavailable("getuser_parse"); }
-  if (typeof body?.id !== "string" || !UUID.test(body.id)) throw unauthenticated("getuser_no_id");
+  if (typeof body?.id !== "string" || !UUID.test(body.id)) throw unauthorized("getuser_no_id");
   return { id: body.id, email: emailOf(body.email) };
 }
 
 /** Claims every accepted token must carry, whichever way it was proven (SEC-AUTH-02). */
 function checkClaims(cfg: AuthConfig, claims: Record<string, unknown>, nowS: number): void {
-  if (typeof claims.sub !== "string" || !UUID.test(claims.sub)) throw unauthenticated("sub");
-  if (claims.role !== "authenticated") throw unauthenticated("role_claim"); // rejects anon and service_role tokens
-  if (claims.iss !== cfg.issuer) throw unauthenticated("iss");
-  if (!audIncludesAuthenticated(claims.aud)) throw unauthenticated("aud");
-  if (typeof claims.exp !== "number" || claims.exp + CLOCK_TOLERANCE_S <= nowS) throw unauthenticated("exp");
-  if (claims.is_anonymous === true) throw unauthenticated("anonymous"); // anonymous sign-ins are off (SEC-AUTH-12)
+  if (typeof claims.sub !== "string" || !UUID.test(claims.sub)) throw unauthorized("sub");
+  if (claims.role !== "authenticated") throw unauthorized("role_claim"); // rejects anon and service_role tokens
+  if (claims.iss !== cfg.issuer) throw unauthorized("iss");
+  if (!audIncludesAuthenticated(claims.aud)) throw unauthorized("aud");
+  if (typeof claims.exp !== "number" || claims.exp + CLOCK_TOLERANCE_S <= nowS) throw unauthorized("exp");
+  if (claims.is_anonymous === true) throw unauthorized("anonymous"); // anonymous sign-ins are off (SEC-AUTH-12)
 }
 
 // ---------------------------------------------------------------------------------------------
 // Public API (docs/13 §5)
 // ---------------------------------------------------------------------------------------------
 
-/** 401 HttpError("unauthenticated") on a missing/bad/expired token; 503 "auth_unavailable" if Supabase can't be reached. */
+function amrOf(claims: Record<string, unknown>): { method: string; timestamp: number }[] {
+  if (!Array.isArray(claims.amr)) return [];
+  return claims.amr
+    .filter((e): e is { method: string; timestamp: number } =>
+      !!e && typeof e === "object" && typeof (e as { method?: unknown }).method === "string" && Number.isFinite((e as { timestamp?: unknown }).timestamp))
+    .map((e) => ({ method: e.method, timestamp: e.timestamp }));
+}
+
+/** 401 "unauthorized" | 503 "auth_unavailable" | 503 "config_error". forceGetUser adds a getUser call to the configured mode (Approve). */
 export async function requireUser(req: Request, opts: { forceGetUser?: boolean } = {}): Promise<AuthUser> {
   const cfg = config();
-  const { token, header, payload } = readBearer(req);
+  const { token, header, payload } = readBearer(req); // shape + alg allow-list, before any network call
   const nowS = Math.floor(Date.now() / 1000);
 
   let claims: Record<string, unknown>;
   let email: string | undefined;
   let gotUser = false;
 
-  if (cfg.jwtVerify === "getuser") {
+  const viaGetUser = async () => {
     const u = await getUser(cfg, token);
     gotUser = true;
-    claims = payload; // Supabase has just vouched for this exact token
-    if (claims.sub !== u.id) throw unauthenticated("sub_mismatch");
+    if (payload.sub !== u.id) throw unauthorized("sub_mismatch");
     email = u.email;
+    return payload; // Supabase has just vouched for this exact token
+  };
+
+  if (cfg.jwtVerify === "getuser") {
+    claims = await viaGetUser();
   } else {
-    if (cfg.jwtVerify === "jwks" && header.alg === "HS256") throw unauthenticated("alg_not_asymmetric"); // before any network call
     const entry = await getJwks(cfg);
-    if (entry.keys.length > 0) {
-      claims = await verifyWithJwks(cfg, token, header, entry); // HS256 here -> 401 (project has asymmetric keys)
-    } else if (cfg.jwtVerify === "jwks") {
-      throw unavailable("jwks_empty"); // SEC-AUTH-05: jwks mode with no usable key
-    } else {
-      // auto + no asymmetric key: the project still signs with the legacy secret, so only Supabase can vouch.
-      const u = await getUser(cfg, token);
-      gotUser = true;
-      claims = payload;
-      if (claims.sub !== u.id) throw unauthenticated("sub_mismatch");
-      email = u.email;
-    }
+    if (entry.keys.length > 0) claims = await verifyWithJwks(cfg, token, header, entry);
+    else if (cfg.jwtVerify === "jwks") throw unavailable("jwks_empty"); // SEC-AUTH-05
+    else claims = await viaGetUser(); // auto + no ES256/RS256 key in the JWKS
   }
 
   checkClaims(cfg, claims, nowS);
 
-  if (opts.forceGetUser && !gotUser) { // Approve: also ask Supabase (catches signed-out sessions and deleted users)
+  if (opts.forceGetUser && !gotUser) { // Approve: Supabase also vouches (signed-out sessions, deleted users)
     const u = await getUser(cfg, token);
-    if (u.id !== claims.sub) throw unauthenticated("sub_mismatch");
+    if (u.id !== claims.sub) throw unauthorized("sub_mismatch");
     email = email ?? u.email;
   }
 
@@ -296,21 +298,20 @@ export async function requireUser(req: Request, opts: { forceGetUser?: boolean }
     userId: claims.sub as string,
     email: emailOf(claims.email) ?? email,
     aal: aalOf(claims),
+    amr: amrOf(claims),
     token,
   };
 }
 
-/**
- * Reads profiles.role live. 403 "forbidden_role" if not in roles; 403 "mfa_required" if opts.aal === "aal2" and
- * user.aal !== "aal2" (unless REQUIRE_AAL2 === "false" and !opts.strictAal, in which case breakGlass: true).
- */
+/** Fresh profiles read. 403 "forbidden_role" | 403 "mfa_required" | 401 | 503.
+ *  With opts.aal === "aal2": when REQUIRE_AAL2 === "false" (exact string) and !opts.strictAal, an aal1 user passes with breakGlass: true. */
 export async function requireRole(
   user: AuthUser,
   roles: Role[],
   opts: { aal?: "aal2"; strictAal?: boolean } = {},
 ): Promise<{ role: Role; breakGlass: boolean }> {
   if (!Array.isArray(roles) || roles.length === 0 || roles.some((r) => !ROLES.includes(r))) throw new Error("requireRole: bad roles argument");
-  if (!user || typeof user.userId !== "string" || !UUID.test(user.userId) || typeof user.token !== "string") throw unauthenticated("no_user");
+  if (!user || typeof user.userId !== "string" || !UUID.test(user.userId) || typeof user.token !== "string") throw unauthorized("no_user");
   const cfg = config();
 
   let res: Response;
@@ -321,25 +322,25 @@ export async function requireRole(
       redirect: "error",
     });
   } catch {
-    throw unavailable("profile_fetch");
+    throw unavailable("profile_fetch"); // network error or timeout: fail closed
   }
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {});
-    throw unavailable(`profile_status_${res.status}`); // fail closed, never allow
+    if (res.status === 401) throw unauthorized("profile_401");
+    throw unavailable(`profile_status_${res.status}`); // never allow
   }
   let rows: unknown;
   try { rows = await res.json(); } catch { throw unavailable("profile_parse"); }
   if (!Array.isArray(rows)) throw unavailable("profile_shape");
 
-  let role: Role;
-  if (rows.length === 0) {
-    role = "user"; // no row = user (docs/13 §4.2, §5)
-  } else if (rows.length === 1 && rows[0]?.id === user.userId && ROLES.includes(rows[0]?.role)) {
-    role = rows[0].role as Role;
-  } else {
-    logAuth("auth.forbidden", "profile_rows_unexpected"); // 2+ rows, another id, or an unknown role: fail closed
+  // Exactly one row, the caller's own, with a known role (SEC-AUTH-06). 0 rows, 2+ rows, another id or
+  // an unknown role -> 403 (fail closed). The role never comes from a claim or metadata and is never cached.
+  const row = rows.length === 1 ? (rows[0] as { id?: unknown; role?: unknown }) : null;
+  if (!row || row.id !== user.userId || !ROLES.includes(row.role as Role)) {
+    logAuth("auth.forbidden", rows.length === 0 ? "no_profile_row" : "profile_rows_unexpected");
     throw new HttpError(403, "forbidden_role");
   }
+  const role = row.role as Role;
 
   if (!roles.includes(role)) {
     logAuth("auth.forbidden", "role");
@@ -348,7 +349,7 @@ export async function requireRole(
 
   let breakGlass = false;
   if (opts.aal === "aal2" && user.aal !== "aal2") {
-    if (!opts.strictAal && !cfg.requireAal2) breakGlass = true;
+    if (!opts.strictAal && !cfg.requireAal2) breakGlass = true; // REQUIRE_AAL2 === "false" exactly
     else {
       logAuth("auth.forbidden", "aal");
       throw new HttpError(403, "mfa_required");
@@ -357,17 +358,21 @@ export async function requireRole(
   return { role, breakGlass };
 }
 
-/** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }). Writes the console.break_glass audit event itself when breakGlass is true. */
+/** requireUser + requireRole(user, ["super_admin"], { aal: "aal2" }); writes the aal2_break_glass audit event when breakGlass is true. */
 export async function requireConsole(req: Request): Promise<{ user: AuthUser; role: Role; breakGlass: boolean }> {
   const user = await requireUser(req);
   const { role, breakGlass } = await requireRole(user, ["super_admin"], { aal: "aal2" });
   if (breakGlass) {
+    let route: string | null = null;
+    try { route = new URL(req.url).pathname.slice(0, 200); } catch { /* keep null */ }
     const ok = await emitAudit({
-      type: "console.break_glass",
-      actor: { userId: user.userId, role, aal: user.aal },
-      outcome: "ok",
-      code: null,
-      requestId: req.headers.get("x-nf-request-id") ?? null,
+      type: "aal2_break_glass",
+      userId: user.userId,
+      role,
+      aal: user.aal,
+      route,
+      requestId: req.headers.get("x-nf-request-id"),
+      data: {},
     });
     if (!ok) throw unavailable("break_glass_audit_failed"); // no unaudited break-glass
   }
@@ -375,49 +380,38 @@ export async function requireConsole(req: Request): Promise<{ user: AuthUser; ro
 }
 
 /**
- * Step-up for Approve (lead decision D8, docs/07 SEC-APPR-04): the token's most recent `amr` entry must be
- * `totp` and at most `maxAgeSec` old, i.e. the admin entered a TOTP code just now. Else 403 "step_up_required".
- * Claim shape `amr: [{ method, timestamp }]` per https://supabase.com/docs/guides/auth/auth-mfa [verify against a
- * live token]. Call after requireUser (the token is already verified).
+ * Step-up for Approve (lead decision D8, docs/07 SEC-APPR-04): 403 "step_up_required" unless some amr entry has
+ * method "totp" and timestamp >= now - maxAgeSeconds (default 600), i.e. the admin entered a TOTP code just now.
+ * Claim shape `amr: [{ method, timestamp }]` per https://supabase.com/docs/guides/auth/auth-mfa; whether a
+ * re-verify inside an aal2 session refreshes the totp timestamp is [verify] (B1). Call after requireUser.
+ * `maxAgeSec` is accepted as an alias of `maxAgeSeconds`.
  */
-export function requireStepUp(user: AuthUser, opts: { maxAgeSec?: number } = {}): void {
-  const maxAgeSec = opts.maxAgeSec ?? 600;
+export function requireStepUp(user: AuthUser, opts: { maxAgeSeconds?: number; maxAgeSec?: number } = {}): void {
+  const maxAge = opts.maxAgeSeconds ?? opts.maxAgeSec ?? 600;
   const deny = (reason: string): never => {
     logAuth("auth.step_up", reason);
     throw new HttpError(403, "step_up_required");
   };
-  if (!user || typeof user.token !== "string") deny("no_user");
-  if (user.aal !== "aal2") deny("not_aal2");
-  const claims = decodePart(user.token.split(".")[1] ?? "");
-  const amr = claims?.amr;
-  if (!Array.isArray(amr) || amr.length === 0) deny("no_amr");
-  const entries = (amr as unknown[]).filter(
-    (e): e is { method: string; timestamp: number } =>
-      !!e && typeof e === "object" && typeof (e as { method?: unknown }).method === "string" && Number.isFinite((e as { timestamp?: unknown }).timestamp),
-  );
-  if (entries.length === 0) deny("amr_shape");
-  const latestTs = Math.max(...entries.map((e) => e.timestamp));
-  const latest = entries.filter((e) => e.timestamp === latestTs);
-  if (!latest.some((e) => e.method === "totp")) deny("latest_not_totp");
+  if (!user || !Array.isArray(user.amr)) return deny("no_amr");
+  if (user.aal !== "aal2") return deny("not_aal2");
   const nowS = Math.floor(Date.now() / 1000);
-  if (latestTs > nowS + CLOCK_TOLERANCE_S) deny("amr_in_future");
-  if (nowS - latestTs > maxAgeSec) deny("totp_too_old");
+  const fresh = user.amr.some((e) =>
+    e?.method === "totp" && Number.isFinite(e.timestamp) && e.timestamp >= nowS - maxAge && e.timestamp <= nowS + CLOCK_TOLERANCE_S);
+  if (!fresh) deny("no_fresh_totp");
 }
 
-/** Error body per docs/13 §2.4. HttpError -> its status/code/headers/extra; anything else -> 500 "internal". Never includes err.message or a stack. */
+/** Error body per docs/13 §2.4. HttpError -> status/code/headers/extra; anything else -> 500 "internal". Never includes err.message or a stack. */
 export function toResponse(err: unknown, requestId: string): Response {
   const rid = typeof requestId === "string" && requestId.length > 0 && requestId.length <= 128 ? requestId : crypto.randomUUID();
   let status = 500;
-  let code = "internal";
   const extraHeaders: Record<string, string> = {};
-  const body: { error: string; requestId: string; currentStep?: number; path?: string } = { error: code, requestId: rid };
+  const body: { error: string; requestId: string; currentStep?: number; path?: string } = { error: "internal", requestId: rid };
 
   if (err instanceof HttpError && Number.isInteger(err.status) && err.status >= 400 && err.status <= 599 && /^[a-z][a-z0-9_]{0,63}$/.test(err.code)) {
     status = err.status;
-    code = err.code;
-    body.error = code;
+    body.error = err.code;
     if (Number.isInteger(err.extra?.currentStep)) body.currentStep = err.extra.currentStep;
-    if (typeof err.extra?.path === "string") body.path = err.extra.path.slice(0, 512);
+    if (typeof err.extra?.path === "string") body.path = err.extra.path.slice(0, 80); // §2.4: truncated to 80 chars
     for (const [k, v] of Object.entries(err.headers ?? {})) {
       const lk = k.toLowerCase();
       if (lk === "content-type" || lk === "cache-control" || lk === "x-request-id" || lk === "set-cookie") continue;
@@ -440,20 +434,22 @@ export function toResponse(err: unknown, requestId: string): Response {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Audit hand-off (the store lives in _lib/audit.mts, owner agent-console-engineer)
+// Audit hand-off. The store lives in _lib/audit.mts (owner agent-console-engineer); event shape docs/13 §6.3.
 // ---------------------------------------------------------------------------------------------
 export interface AuthAuditEvent {
-  type: string;
-  actor: { userId: string; role: Role; aal: Aal } | null;
-  outcome: "ok" | "denied" | "error";
-  code: string | null;
+  type: "aal2_break_glass" | "config_error" | "forbidden_env_present";
+  userId: string | null;
+  role: Role | null;
+  aal: Aal | null;
+  route?: string | null;
   requestId?: string | null;
+  data: Record<string, unknown>;
 }
 type AuditSink = (event: AuthAuditEvent) => unknown | Promise<unknown>;
 let auditSink: AuditSink | null = null;
 const auditedOnce = new Set<string>();
 
-/** Lets _lib/audit.mts (or a test) register the writer. Pass null to restore the default. */
+/** Registers the audit writer (audit.mts or a test). Pass null to restore the default (dynamic import of ./audit.mts). */
 export function setAuditSink(fn: AuditSink | null): void {
   auditSink = fn;
 }
@@ -469,7 +465,7 @@ async function emitAudit(event: AuthAuditEvent, opts: { onceKey?: string } = {})
     try {
       const mod = (await import("./audit.mts")) as { writeAudit?: AuditSink };
       if (typeof mod.writeAudit === "function") sink = mod.writeAudit;
-    } catch { /* audit module not present (unit tests): fall back to the log below */ }
+    } catch { /* audit module not present yet: fall back to the log line below */ }
   }
   if (!sink) {
     console.warn(JSON.stringify({ level: "warn", evt: "audit.fallback", audit: event }));
@@ -484,7 +480,7 @@ async function emitAudit(event: AuthAuditEvent, opts: { onceKey?: string } = {})
   }
 }
 
-/** Test hook: forget cached JWKS and once-only audit markers. Roles are never cached. */
+/** Test hook: forget the cached JWKS and once-only audit markers. Roles are never cached. */
 export function __resetAuthCachesForTests(): void {
   jwksCache.clear();
   auditedOnce.clear();
