@@ -80,7 +80,7 @@ test("ABUSE-15: profile read 500 or 401 is 503 auth_unavailable; 0 or 2 rows is 
 });
 
 test("ABUSE-20/39: API responses are no-store, nosniff, carry X-Request-Id and have no CORS headers, also on errors", async ({ request }) => {
-  for (const [path, headers] of [["/api/me", {}], ["/api/me", authHeaders(await mintToken({ user: "user" }))], ["/api/nope", authHeaders(await mintToken({ user: "user" }))]]) {
+  for (const [path, headers] of [["/api/me", {}], ["/api/me", authHeaders(await mintToken({ user: "user" }))], ["/api/agents", authHeaders(await mintToken({ user: "user" }))]]) {
     const h = (await request.get(path, { headers })).headers();
     expect(h["cache-control"], path).toMatch(/no-store/);
     expect(h["x-content-type-options"], path).toBe("nosniff");

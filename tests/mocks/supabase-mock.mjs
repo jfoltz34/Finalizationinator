@@ -8,7 +8,7 @@
 // REST:  /rest/v1/profiles  (SELECT: caller's own row only; POST/PATCH/DELETE: 401 anon / 403 authenticated)
 // Test control (test-only, never in production): /__health, /__test/mint, /__test/state, /__test/reset,
 //        /__test/set-role, /__test/confirm, /__test/jwks-mode (asymmetric|empty|error|oct), /__test/force,
-//        /__test/last-recover, /__test/attacker-jwks + /__test/attacker-fetches (ABUSE-05 canary)
+//        /__test/last-recover, /__test/create-user, /__test/attacker-jwks + /__test/attacker-fetches (ABUSE-05 canary)
 import crypto from "node:crypto";
 import { createKeys, mintToken, decodeJwt, OCT_KID, OCT_SECRET, buildClaims, signJwt, verifyJwt, totp, base32Encode, TEST_USERS, TEST_PASSWORD, TEST_TOTP_SECRET } from "./tokens.mjs";
 import { readBody, sendJson, listen, isMain } from "./http-util.mjs";
@@ -109,6 +109,14 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     }
     if (p === "/__test/attacker-jwks") { state.attackerFetches = (state.attackerFetches ?? 0) + 1; return sendJson(res, 200, { keys: [] }); } // must never be requested (ABUSE-05)
     if (p === "/__test/attacker-fetches") return sendJson(res, 200, { count: state.attackerFetches ?? 0 });
+    if (p === "/__test/create-user" && req.method === "POST") { // fresh identity (own rate-limit buckets): { role?, totp?, email?, password? }
+      const id = crypto.randomUUID();
+      const email = (json?.email ?? `u-${id.slice(0, 8)}@test.local`).toLowerCase();
+      const u = { id, email, password: json?.password ?? TEST_PASSWORD, confirmed: true, provider: "email", created_at: new Date().toISOString() };
+      state.users.set(id, u); state.profiles.set(id, { id, role: json?.role ?? "user", created_at: u.created_at });
+      if (json?.totp) { const fid = crypto.randomUUID(); state.factors.set(fid, { id: fid, userId: id, secret: TEST_TOTP_SECRET, status: "verified", friendly_name: "test-authenticator" }); u.factorId = fid; }
+      return sendJson(res, 200, { id, email, factorId: u.factorId ?? null, password: u.password });
+    }
     if (p === "/__test/last-recover") return sendJson(res, 200, state.lastRecover ?? null);
     if (p === "/__test/jwks-mode" && req.method === "POST") { state.jwksMode = json?.mode ?? "asymmetric"; return sendJson(res, 200, { mode: state.jwksMode }); }
     if (p === "/__test/force" && req.method === "POST") { state.forced.push({ prefix: json.prefix, status: json.status ?? 500, body: json.body ?? { msg: "forced" }, times: json.times ?? 1 }); return sendJson(res, 200, { ok: true }); }

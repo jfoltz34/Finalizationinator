@@ -53,6 +53,12 @@ export async function browserToken(page) {
   });
 }
 
+/** A fresh super_admin (TOTP enrolled, same test secret) with its own per-user rate-limit buckets. */
+export async function createAdmin(extra = {}) {
+  const r = await postJson(`${SB}/__test/create-user`, { role: "super_admin", totp: true, ...extra });
+  return r.json();
+}
+
 export const authHeaders = (token, extra = {}) => ({ Authorization: `Bearer ${token}`, Accept: "application/json", ...extra });
 export const postHeaders = (token, extra = {}) => ({ ...authHeaders(token), "Content-Type": "application/json", Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", ...extra });
 
