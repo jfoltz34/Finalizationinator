@@ -8,7 +8,7 @@ Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward
 
 **Version 2 (2026-12-12).** Changes from version 1, all to match docs/07 and the lead's decisions:
 - Error codes: `unauthorized` (was `unauthenticated`); new `step_up_required`, `410 expired`, `428 confirm_required`, `approve_disabled_in_context` (was `forbidden_context`), `not_pending`, `invalid`, `config_error`.
-- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); `next` may be `/agents/?agent=<name>` (§1.2); password minimum 12 (§1.2); any non-200 profiles read → `503 auth_unavailable` (§5).
+- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); §5 aligned with B2's code (own JWKS cache + `createLocalJWKSet`, `HttpError` without parameter properties, `setAuditSink`, `config.mts` exports, `is_anonymous` → 401); `next` may be `/agents/?agent=<name>` (§1.2); password minimum 12 (§1.2); any non-200 profiles read → `503 auth_unavailable` (§5).
 - `contentHash` is `"sha256:<hex>"` over `{path, mode, content}` (SEC-PATH-04).
 - `/api/me` and `/api/health` bodies are narrower.
 - Blobs keys use the `${ctx}:` prefix (SEC-CTX-01); audit event names come from SEC-AUD-02.
@@ -478,13 +478,18 @@ Every function imports from this file. B3 and C1 code against these signatures (
 export type Role = "user" | "super_admin";
 export type Aal = "aal1" | "aal2";
 
+// Plain fields, no TS parameter properties: Node type stripping (how Functions and tests load .mts) cannot run them.
 export class HttpError extends Error {
-  constructor(
-    public status: number,                         // 400..599
-    public code: string,                           // a code from docs/13 §2.4
-    public headers: Record<string, string> = {},   // e.g. { "Retry-After": "30" }
-    public extra: { currentStep?: number; path?: string } = {},
-  ) { super(code); }
+  status: number;                                  // 400..599
+  code: string;                                    // a code from docs/13 §2.4
+  headers: Record<string, string>;                 // e.g. { "Retry-After": "30" }
+  extra: { currentStep?: number; path?: string };
+  constructor(status: number, code: string,
+              headers: Record<string, string> = {},
+              extra: { currentStep?: number; path?: string } = {}) {
+    super(code); this.name = "HttpError";
+    this.status = status; this.code = code; this.headers = headers; this.extra = extra;
+  }
 }
 
 export interface AuthUser {
@@ -510,12 +515,23 @@ export function requireStepUp(user: AuthUser, opts?: { maxAgeSeconds?: number })
 
 /** Error body per §2.4. HttpError → status/code/headers/extra; anything else → 500 "internal". Never includes err.message or a stack. */
 export function toResponse(err: unknown, requestId: string): Response;
+
+/** Audit hand-off. auth.mts emits only these three types; the store is _lib/audit.mts (owner agent-console-engineer, §6.3). */
+export interface AuthAuditEvent {
+  type: "aal2_break_glass" | "config_error" | "forbidden_env_present";
+  userId: string | null; role: Role | null; aal: Aal | null;
+  route?: string | null; requestId?: string | null;
+  data: Record<string, unknown>;
+}
+/** Registers the audit writer (audit.mts at start-up, or a test). null restores the default (dynamic import of ./audit.mts).
+ *  A failed write of aal2_break_glass → 503 "audit_unavailable" (fail closed); config events are written once per instance. */
+export function setAuditSink(fn: ((e: AuthAuditEvent) => unknown | Promise<unknown>) | null): void;
 ```
 
 `requireUser` (SEC-AUTH-01..05, ADR-006):
 - **Header and shape:** the header must be exactly `Authorization: Bearer <token>`. Before any network call the token must have 3 base64url segments, be ≤ 8 KB, have header `alg` ∈ {`ES256`, `RS256`}, and have `typ` absent or `JWT`. A token in the query or body is never read.
 - **Modes**, chosen by `SUPABASE_JWT_VERIFY` (default `auto`; any other value → `503 config_error`):
-  - `jwks`: `jose` `createRemoteJWKSet(new URL(SUPABASE_URL + "/auth/v1/.well-known/jwks.json"))` at module scope (cache ≤ 10 min; an unknown `kid` triggers at most 1 refetch per 60 s). Then `jwtVerify(token, jwks, { algorithms: ["ES256", "RS256"], issuer: SUPABASE_URL + "/auth/v1", audience: "authenticated", clockTolerance: 30 })`. `sub` must be a UUID and the `role` claim must be `"authenticated"`. Header `jku`/`jwk`/`x5u`/`x5c` and `oct` JWKs are ignored. An empty JWKS in this mode → `503 auth_unavailable`.
+  - `jwks`: an **own in-memory JWKS cache** at module scope (not `createRemoteJWKSet`): fetch `SUPABASE_URL + "/auth/v1/.well-known/jwks.json"` with a 3 s timeout, keep it ≤ 10 min, drop `oct` and non-ES256/RS256 keys, and let an unknown `kid` trigger at most 1 refetch per 60 s. Build the key set with `jose` `createLocalJWKSet({ keys })`. Then `jwtVerify(token, keySet, { algorithms: ["ES256", "RS256"], issuer: SUPABASE_URL + "/auth/v1", audience: "authenticated", clockTolerance: 30 })`. `sub` must be a UUID and the `role` claim must be `"authenticated"`. A token with `is_anonymous: true` → `401 unauthorized` (anonymous sign-ins are off, SEC-AUTH-12; this holds in every mode). Header `jku`/`jwk`/`x5u`/`x5c` and `oct` JWKs are ignored. An empty JWKS in this mode → `503 auth_unavailable`.
   - `getuser`: `GET SUPABASE_URL + "/auth/v1/user"` with `apikey: SUPABASE_PUBLISHABLE_KEY` and the Bearer token, timeout 5 s. It is valid only on `200` **and** `response.id === sub`. Then `aal`, `amr` and `exp` are read from the base64url-decoded payload (the server has just vouched for it).
   - `auto`: `jwks` when the JWKS has at least one ES256/RS256 key; otherwise `getuser`.
 - **Never:** log the token, or trust `user_metadata`/`app_metadata`.
@@ -529,7 +545,19 @@ export function toResponse(err: unknown, requestId: string): Response;
 
 `me.mts` uses `requireUser` + `requireRole(user, ["user", "super_admin"])` and returns §4.2.
 
-All env reads go through one config module (SEC-ENV-02): `_lib/config.mts`, or the top of `_lib/auth.mts` if B2 prefers. No other file reads these env names directly.
+All env reads go through one config module (SEC-ENV-02): `netlify/functions/_lib/config.mts` (owner B2). No other file reads these env names directly. Its exports:
+
+| Export | Returns / use |
+|---|---|
+| `loadAuthConfig()` | `{ok: true, config: AuthConfig}` or `{ok: false, problem}`; validated once per instance. `ok: false` → `503 config_error` |
+| `readEnv(name)` | the trimmed value or `undefined` (the only raw env reader) |
+| `deployContext()`, `isProductionContext()` | `CONTEXT` (default `dev`) and `CONTEXT === "production"` |
+| `requireAal2()` | `false` only for the exact string `REQUIRE_AAL2 === "false"` |
+| `forbiddenEnvPresent()`, `FORBIDDEN_ENV_NAMES` | the forbidden names that are set (§8); non-empty → `503 config_error` |
+| `PINNED_SUPABASE_URL`, `checkSupabaseUrl(raw, production)`, `checkPublishableKey(raw)`, `parseJwtVerifyMode(raw)` | SEC-ENV-04 and the `SUPABASE_JWT_VERIFY` check (`null` = invalid) |
+| `isLoopbackUrl(u)` | hostname `127.0.0.1`, `localhost` or `::1`, protocol `http:`/`https:` |
+| `resolveUpstreamBaseUrl(name, defaultUrl)` | for `ANTHROPIC_BASE_URL` / `GITHUB_API_URL` (SEC-ENV-03): `{ok: true, url, overridden, ignoredOverride}` or `{ok: false, problem: "override_not_loopback"}`. `ignoredOverride: true` (production) → the caller audits `config_override_ignored` once; `ok: false` → `503 config_error`, no request leaves. Use it for every Claude and GitHub call, and for the Approve context gate (§4.9 step 5) |
+| `DEFAULT_ANTHROPIC_BASE_URL`, `DEFAULT_GITHUB_API_URL` | the hard-coded production upstreams |
 
 ---
 
