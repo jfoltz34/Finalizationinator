@@ -145,7 +145,7 @@ describe("GET /api/proposals/:id and POST .../reject", () => {
     expect(res.status).toBe(200);
     expectStdHeaders(expect, res);
     const { proposal } = await res.json();
-    expect(proposal).toMatchObject({ id, status: "pending", stepUpRequired: true, executable: false, redFlags: [], approvedBy: null, commitSha: null, commitUrl: null });
+    expect(proposal).toMatchObject({ id, status: "pending", stepUpRequired: true, truncated: false, executable: false, redFlags: [], approvedBy: null, commitSha: null, commitUrl: null });
     expect(proposal.files).toEqual([{ path: "docs/guide.md", action: "update", bytes: expect.any(Number), allowed: true, executable: false, diff: { unified: expect.stringContaining("+SECRET-NEW-LINE"), added: 1, removed: 1, truncated: false } }]);
     expect(proposal).not.toHaveProperty("changes");
     expect(proposal).not.toHaveProperty("approvingUntil");
@@ -257,11 +257,65 @@ describe("GET /api/me wiring (R3 findings 1, 3, 10)", () => {
     expect(res.status).toBe(429);
   });
 
+  it("D25: expired tokens do not count toward authfail; wrong-issuer, unknown-kid and missing ones do (30 / 10 min / IP)", async () => {
+    const rl = await import("../../netlify/functions/_lib/ratelimit.mts");
+    const { start } = rl.windowOf("authfail");
+    const store = getStore({ name: "ratelimit", consistency: "strong" });
+    const count = async (ip) => ((await store.get(`dev:rl:authfail:${ip}:${start}`, { type: "json" })) ?? { count: 0 }).count;
+    const ipE = "10.7.7.1", ipT = "10.7.7.2", ipM = "10.7.7.3";
+    for (let i = 0; i < 35; i++) expect((await meFn(get("/api/me", W.supa.mint({ user: "admin", aal: "aal2", kind: "expired" })), ctx({}, ipE))).status).toBe(401);
+    expect(await count(ipE)).toBe(0);
+    expect((await meFn(get("/api/me", T.admin2), ctx({}, ipE))).status).toBe(200); // never locked out by expiry alone
+    await meFn(get("/api/me", W.supa.mint({ user: "admin", aal: "aal2", kind: "wrong-iss" })), ctx({}, ipT));
+    await meFn(get("/api/me", W.supa.mint({ user: "admin", aal: "aal2", kind: "unknown-kid" })), ctx({}, ipT));
+    expect(await count(ipT)).toBe(2);
+    await meFn(get("/api/me"), ctx({}, ipM));
+    expect(await count(ipM)).toBe(1);
+    expect(rl.LIMITS.authfail).toEqual({ limit: 30, windowS: 600 });
+  });
+
+  it("countsAsAuthFail: only 401s, and not reason 'expired'", async () => {
+    const rl = await import("../../netlify/functions/_lib/ratelimit.mts");
+    const { HttpError } = await import("../../netlify/functions/_lib/auth.mts");
+    const e = (status, reason) => Object.assign(new HttpError(status, status === 401 ? "unauthorized" : "forbidden_role"), reason ? { reason } : {});
+    expect(rl.countsAsAuthFail(e(401, "expired"))).toBe(false);
+    expect(rl.countsAsAuthFail(e(401, "invalid"))).toBe(true);
+    expect(rl.countsAsAuthFail(e(401, "missing"))).toBe(true);
+    expect(rl.countsAsAuthFail(e(401))).toBe(true);
+    expect(rl.countsAsAuthFail(e(403))).toBe(false);
+    expect(rl.countsAsAuthFail(new Error("x"))).toBe(false);
+  });
+
+  it("D7-2: a config error answers 503 config_error before the authfail check (docs/13 §2.3 order)", async () => {
+    const { windowOf } = await import("../../netlify/functions/_lib/ratelimit.mts");
+    const ip = "10.7.7.9";
+    await getStore({ name: "ratelimit", consistency: "strong" }).setJSON(`dev:rl:authfail:${ip}:${windowOf("authfail").start}`, { count: 30 });
+    W.env({ SUPABASE_JWT_VERIFY: "bogus" });
+    const res = await meFn(get("/api/me", T.admin2), ctx({}, ip));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("config_error");
+    expectStdHeaders(expect, res);
+  });
+
   it("the per-user read limit applies (301st read in an hour → 429)", async () => {
     const { windowOf } = await import("../../netlify/functions/_lib/ratelimit.mts");
     const { start } = windowOf("read");
     await getStore({ name: "ratelimit", consistency: "strong" }).setJSON(`dev:rl:read:${ADMIN_ID}:${start}`, { count: 300 });
     expect((await meFn(get("/api/me", T.admin2), ctx({}, "10.0.0.2"))).status).toBe(429);
+  });
+});
+
+describe("locks (Q-5): release is a conditional overwrite, never someone else's lock", () => {
+  it("release frees our lock; a stale owner cannot free a lock that was taken over", async () => {
+    const a = await prp.acquireCommitLock();
+    expect(a).toBeTruthy();
+    expect(await prp.acquireCommitLock()).toBeNull();
+    await prp.releaseCommitLock(a);
+    const b = await prp.acquireCommitLock(); // the expired value written by release counts as free
+    expect(b).toBeTruthy();
+    await prp.releaseCommitLock(a); // a's owner token no longer matches: no effect
+    expect(await prp.acquireCommitLock()).toBeNull();
+    await prp.releaseCommitLock(b);
   });
 });
 

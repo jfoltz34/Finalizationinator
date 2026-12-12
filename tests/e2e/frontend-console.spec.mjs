@@ -276,13 +276,13 @@ test("D3: sticky bar shows a summary; the committed line is punctuated", async (
 test("D3: header never breaks words at 200% text, and links keep 44 px targets", async ({ page }) => {
   await adminAal2(page);
   await page.goto("/resources/");
-  await page.addStyleTag({ content: "html{font-size:200% !important}" });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; }); // CSSOM is allowed by the CSP; a <style> tag is not
   const brand = await page.locator(".brand").boundingBox();
   const out = await page.getByRole("button", { name: "Sign out" }).boundingBox();
   expect(brand.height).toBeLessThan(200);
   expect(out.height).toBeLessThan(140); // "Sign out" on one line
   const small = await page.locator(".res > a").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
   expect(small).toBe(0);
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(over).toBeLessThanOrEqual(0);
+  const wide = await page.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > w + 0.5).slice(0, 6).map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}/${w}`); });
+  expect(wide, "elements past the right edge").toEqual([]);
 });

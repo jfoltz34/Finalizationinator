@@ -13,8 +13,9 @@ POST /api/agents/:name/jobs {task} ──────▶ console gate, `jobs` li
   ◀── 201 {jobId, status:"queued", step:0}
 loop:
 POST /api/jobs/:id/step {expectStep:n} ──▶ console gate again (token + FRESH role + aal)
-                                           strong read + etag; finished? step ≠ n?
+                                           strong read; finished? step ≠ n? (cheap pre-check)
                                            lock ${ctx}:lock/<id> (onlyIfNew, 60 s TTL)
+                                           strong RE-read + etag under the lock; finished? step ≠ n? again
                                            ONE Claude call (deadline) + its tool calls
                                            save with onlyIfMatch(etag); release lock ──▶ job {step n+1, events…}
   ◀── 200 {step, status, done, events (this step only), budget}
@@ -35,11 +36,13 @@ POST /api/jobs/:id/step {expectStep:n} ──▶ console gate again (token + FRE
 | Risk | Control |
 |---|---|
 | Double tap / network retry re-runs a step | `expectStep` must equal `job.step` → else `409 step_mismatch` with `currentStep` |
-| Two tabs step the same job | per-job lock `${ctx}:lock/<id>` (`onlyIfNew`, 60 s TTL; an expired lock from a crashed step is taken over with `onlyIfMatch`) → `409 job_busy` + `Retry-After` |
+| A step finishes between another request's pre-check and its lock | the job is **re-read under the lock** (its etag guards the save) and checked again before any Claude call (D5-1) → `409 job_finished` / `step_mismatch`; no second Claude call, no duplicate proposal |
+| Two tabs step the same job | per-job lock `${ctx}:lock/<id>` (`onlyIfNew`, 60 s TTL; an expired lock from a crashed step is taken over with `onlyIfMatch`) → `409 job_busy` + `Retry-After`. Release overwrites our own value with an expired one, conditional on the etag just read (`@netlify/blobs` 11.1.13 has no conditional delete), so a release never frees a lock someone else took over (Q-5) |
 | A write lost between read and save | the save is `onlyIfMatch(etag)` → `409 job_busy`; nothing is reported as done |
 | A demoted admin keeps stepping an old job | `requireConsole` runs on **every** step: token, fresh `profiles.role`, `aal2` |
 | Flooding | `jobs` 10/h and `step` 240/h per user; at most 3 `queued`/`running` jobs across all users (jobs idle for over an hour stop counting) → `429` |
-| Double "start job" | optional `Idempotency-Key` (1-64 `[A-Za-z0-9_-]`): the same user and key within 24 h returns the existing job with `200` |
+| Double "start job" | optional `Idempotency-Key` (1-64 `[A-Za-z0-9_-]`): the same user and key within 24 h returns the existing job with `200`, even when the cap is full. The global cap is checked **before** the key is claimed, so a `429` never burns the key (D5-2). A key claimed by a request that never stored its job is re-pointed at the new job with a conditional write; losing that race → `409 job_busy` |
+| Who may step a job | **D26:** jobs are shared among `super_admin`s. Any super_admin at aal2 may step, read or cancel any job; there is no `createdBy` check (the record keeps `createdBy` for the audit trail) |
 | Preview deploys spending on the real key | jobs-create and job-step answer `503 config_error` outside production unless `ANTHROPIC_BASE_URL` is a loopback test override (SEC-ENV-03) |
 
 **[verify] atomicity:** the local `@netlify/blobs` test server does not make `onlyIfNew`/`onlyIfMatch` atomic under concurrency: two truly parallel steps can both pass the lock. The tests therefore assert that the job still advances exactly one step with one history. Confirm on the live Blobs service before relying on the lock for cost control; the step budget and spend cap (SEC-RL-03) bound the damage either way.
@@ -55,4 +58,5 @@ POST /api/jobs/:id/step {expectStep:n} ──▶ console gate again (token + FRE
 - **Background functions** (15 min) would allow a server-side loop, but may need a paid plan **[verify]** and add a second, internally signed entry point. Not used under ADR-002.
 - **One long streaming connection:** still bound by the function limit, and phones drop connections when the screen locks.
 - **Message Batches API:** fits large non-interactive runs (re-verify all rule packs overnight) and would need a scheduled function to collect results; a candidate for later, not part of v1.
+- **Audit list pagination and retention (D5-3, deferred):** `GET /api/audit` lists every key in the context and sorts them on each call, and audit events are kept indefinitely. Fine at QA-team volume; an index key and a retention rule are a later task.
 - **Cleanup:** job records are small and keyed by ULID; a scheduled cleanup of jobs older than 30 days is a later task (audit events are kept).

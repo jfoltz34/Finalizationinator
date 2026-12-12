@@ -181,8 +181,8 @@ caption { text-align: start; font-weight: 600; padding-bottom: var(--space-2); }
 
 /* Header at 200% text and at 390 pt (Wren D3 #1): no mid-word breaks, email on its own row when narrow */
 .brand, .btn { overflow-wrap: normal; word-break: normal; }
-.account .btn, .brand { white-space: nowrap; flex: none; }
-.brand { white-space: normal; }
+.account .btn { white-space: nowrap; flex: none; }
+.brand { white-space: normal; flex: 0 1 auto; min-width: 0; } /* wraps between words, never inside one */
 @media (max-width: 40rem) {
   .account { display: contents; }
   .account .btn { order: 1; }

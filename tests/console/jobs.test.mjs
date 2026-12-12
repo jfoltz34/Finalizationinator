@@ -1,6 +1,6 @@
 // C1: POST /api/agents/:name/jobs, POST /api/jobs/:id/step, GET /api/jobs/:id (docs/13 §4.5-4.7, docs/08).
 // Private Anthropic, GitHub and Supabase mocks per file; never api.anthropic.com or the real repository.
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { getStore } from "@netlify/blobs";
 import { startConsoleWorld, buildAgents, ctx, post, get, expectStdHeaders, ADMIN_ID } from "./helpers.mjs";
 
@@ -16,6 +16,7 @@ beforeAll(async () => {
   prp = await import("../../netlify/functions/_lib/proposals.mts");
 });
 afterAll(() => W.stop());
+afterEach(() => vi.restoreAllMocks());
 beforeEach(async () => {
   W.env();
   W.gh.reset();
@@ -77,6 +78,41 @@ describe("POST /api/agents/:name/jobs", () => {
     const res = await create("t4");
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBeTruthy();
+  });
+
+  it("Idempotency-Key with the cap full → 429 without burning the key; the same key works once a slot frees (D5-2)", async () => {
+    const ids = [];
+    for (let i = 0; i < 3; i++) ids.push((await (await create(`t${i}`)).json()).jobId);
+    const full = await create("Task", { headers: { "idempotency-key": "cap-key-1" } });
+    expect(full.status).toBe(429);
+    const store = getStore({ name: "jobs", consistency: "strong" });
+    expect(await store.get(`dev:idem/${ADMIN_ID}/cap-key-1`, { type: "json" })).toBeNull(); // not claimed
+    const { j, etag } = await prp.loadJob(ids[0]);
+    await prp.casJob({ ...j, status: "done" }, etag);
+    const ok = await create("Task", { headers: { "idempotency-key": "cap-key-1" } });
+    expect(ok.status).toBe(201);
+    const again = await create("Task", { headers: { "idempotency-key": "cap-key-1" } });
+    expect(again.status).toBe(200);
+    expect((await again.json()).jobId).toBe((await ok.json()).jobId);
+  });
+
+  it("an idempotent repeat is answered 200 even when the cap is full", async () => {
+    const first = await (await create("Task", { headers: { "idempotency-key": "repeat-key" } })).json();
+    for (let i = 0; i < 2; i++) expect((await create(`t${i}`)).status).toBe(201);
+    const res = await create("Task", { headers: { "idempotency-key": "repeat-key" } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).jobId).toBe(first.jobId);
+  });
+
+  it("a claimed key whose job was never stored is re-pointed at the new job (CAS)", async () => {
+    const store = getStore({ name: "jobs", consistency: "strong" });
+    await store.setJSON(`dev:idem/${ADMIN_ID}/dangling-key`, { jobId: "job_01JF0000000000000000000000", at: new Date().toISOString() });
+    const res = await create("Task", { headers: { "idempotency-key": "dangling-key" } });
+    expect(res.status).toBe(201);
+    const { jobId } = await res.json();
+    expect((await store.get(`dev:idem/${ADMIN_ID}/dangling-key`, { type: "json" })).jobId).toBe(jobId);
+    const again = await create("Task", { headers: { "idempotency-key": "dangling-key" } });
+    expect((await again.json()).jobId).toBe(jobId);
   });
 
   it("outside production without a loopback Anthropic override → 503 config_error, no job", async () => {
@@ -168,6 +204,56 @@ describe("POST /api/jobs/:id/step", () => {
     const { j } = await prp.loadJob(id);
     expect(j.step).toBe(1);
     expect(j.messages).toHaveLength(2);
+  });
+
+  // D5-1, deterministic interleaving: A passes the pre-check, then B runs a whole step (and proposes) before A takes
+  // the lock. A must re-read under the lock and stop with step_mismatch: one Claude call, one proposal.
+  it("interleaved steps: the re-read under the lock stops the late step (one Claude call, no duplicate proposal)", async () => {
+    const id = await newJob();
+    W.anth.script({ propose: { files: [{ path: "docs/guide.md", content: "# Guide\n\nOnce.\n" }], message: "Update the guide", rationale: "Because." } }, { text: "should never be used" });
+    const real = globalThis.fetch;
+    let paused = false;
+    let bRes;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const u = decodeURIComponent(String(url));
+      if (!paused && String(init?.method).toUpperCase() === "PUT" && u.includes(`lock/${id}`)) {
+        paused = true;
+        bRes = await step(id, { expectStep: 0 }); // B runs to completion while A waits at its lock
+      }
+      return real(url, init);
+    });
+    const aRes = await step(id, { expectStep: 0 });
+    expect(bRes.status).toBe(200);
+    const b = await bRes.json();
+    expect(b).toMatchObject({ status: "waiting_approval", proposalId: expect.stringMatching(/^prp_/) });
+    expect(aRes.status).toBe(409);
+    expect(await aRes.json()).toMatchObject({ error: "job_finished" });
+    expect(W.anth.state.requests).toHaveLength(1);
+    const { blobs } = await getStore({ name: "proposals", consistency: "strong" }).list({ prefix: "dev:prp/" });
+    const mine = [];
+    for (const x of blobs) { const p = await getStore({ name: "proposals", consistency: "strong" }).get(x.key, { type: "json" }); if (p?.jobId === id) mine.push(p.id); }
+    expect(mine).toEqual([b.proposalId]);
+    const { j } = await prp.loadJob(id);
+    expect(j.step).toBe(1);
+  });
+
+  it("interleaved steps on a running job → the late step gets step_mismatch with currentStep", async () => {
+    const id = await newJob();
+    W.anth.script({ blocks: [{ type: "tool_use", name: "read_repo_file", input: { path: "docs/guide.md" } }] }, { text: "unused" });
+    const real = globalThis.fetch;
+    let paused = false, bRes;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (!paused && String(init?.method).toUpperCase() === "PUT" && decodeURIComponent(String(url)).includes(`lock/${id}`)) {
+        paused = true;
+        bRes = await step(id, { expectStep: 0 });
+      }
+      return real(url, init);
+    });
+    const aRes = await step(id, { expectStep: 0 });
+    expect(bRes.status).toBe(200);
+    expect(aRes.status).toBe(409);
+    expect(await aRes.json()).toMatchObject({ error: "step_mismatch", currentStep: 1 });
+    expect(W.anth.state.requests).toHaveLength(1);
   });
 
   it("cancel without a Claude call", async () => {
