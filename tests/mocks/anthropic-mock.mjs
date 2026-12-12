@@ -48,7 +48,7 @@ const lastUser = (b) => {
 };
 
 const tool = (name, input) => ({ type: "tool_use", id: `toolu_${crypto.randomBytes(6).toString("hex")}`, name, input });
-const proposal = (path, content = "# Mock proposal\n\nCreated by the Anthropic mock.\n") => tool("propose_changes", { files: [{ path, content }], message: "docs: mock change", rationale: "Scripted by the Anthropic mock." });
+const proposal = (path, content = "# Mock proposal\n\nCreated by the Anthropic mock.\n") => tool("propose_changes", { files: [{ path, content }], message: "Mock change", rationale: "Scripted by the Anthropic mock." });
 
 function pickStep(state, body) {
   if (state.queue.length) return state.queue.shift();

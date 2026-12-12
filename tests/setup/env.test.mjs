@@ -20,7 +20,7 @@ export const TEST_ENV = Object.freeze({
 
 // These keys decide where secrets and commits could go. They are ALWAYS forced to the loopback test values,
 // even when the shell or an .env file already holds something else (e.g. a real token or CONTEXT=production).
-export const FORCED_KEYS = ["CONTEXT", "SUPABASE_URL", "GITHUB_API_URL", "ANTHROPIC_BASE_URL", "ALLOW_TEST_APPROVE"];
+export const FORCED_KEYS = ["CONTEXT", "SUPABASE_URL", "GITHUB_API_URL", "ANTHROPIC_BASE_URL", "ALLOW_TEST_APPROVE", "GITHUB_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_REPO"]; // the shell may hold real credentials; tests never use them
 
 export function applyTestEnv(target = process.env) {
   for (const [k, v] of Object.entries(TEST_ENV)) if (FORCED_KEYS.includes(k) || target[k] === undefined) target[k] = v;

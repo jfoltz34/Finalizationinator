@@ -2,10 +2,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import me, { config } from "../../netlify/functions/me.mts";
 import { TEST_USERS, req, startMock, useMockEnv } from "./helpers.mjs";
+import { startBlobs, stopBlobs } from "../chat/helpers.mjs"; // me.mts applies the read + authfail rate limits (Blobs)
 
 let mock;
-beforeAll(async () => { mock = await startMock(); });
-afterAll(async () => { await mock.close(); });
+beforeAll(async () => { await startBlobs(); mock = await startMock(); });
+afterAll(async () => { await mock.close(); await stopBlobs(); });
 beforeEach(() => useMockEnv(mock));
 
 const call = (token, opts) => me(req(token, opts), { requestId: "req-me-1" });
