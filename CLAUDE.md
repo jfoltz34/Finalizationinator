@@ -10,27 +10,27 @@ Start with `docs/README.md` (research index) and `docs/decisions.md` (binding de
 - **ADR-003:** GitHub access via a **fine-grained personal access token**: Contents read/write on this repo only, ≤ 90-day expiry.
 
 ## The team
-Defined in `.claude/agents/` (one file per agent) with their playbooks in `.claude/skills/<skill>/SKILL.md`. Each agent's `skills:` field preloads its skills. Roster, one-line jobs and the skill-sharing map: `docs/expert-roster.md`.
+Defined in `.claude/agents/` (one file per agent) with their playbooks in `.claude/skills/<skill>/SKILL.md`. Each agent's `skills:` field preloads its skills. Roster, one-line jobs and the skill-sharing map: `docs/expert-roster.md`. Models, names and personalities: `docs/agent-brains.md`.
 
 Each agent also has its own **knowledge folder**, `knowledge/<agent-name>/`: `docs/` holds reference notes taken from the official documentation (each with its source link) and `examples/` holds small worked examples (code examples were run to prove they work). Every agent reads its whole knowledge folder before answering and prefers it over memory.
 
 | Agent | Role |
 |-------|------|
-| `orchestrator` | Runs the team, dispatches experts, routes hand-offs, brings changes to the lead |
-| `meta-agent` | Builds and improves agents and skills |
-| `software-architect` | Architecture, data model, ADRs |
-| `api-integration-expert` | eCFR, openFDA, USITC DataWeb, HTS proxies |
-| `pwa-mobile-expert` | Installability, service worker, offline, mobile quirks |
-| `security-expert` | Threat model and mandatory security review |
-| `agent-console-engineer` | Console back end: Claude API, step-loop jobs, proposals, Approve → GitHub commit |
+| `orchestrator` (**Rowan**) | Runs the team, dispatches experts, routes hand-offs, brings changes to the lead |
+| `meta-agent` (**Ada**) | Builds and improves agents and skills |
+| `software-architect` (**Arden**) | Architecture, data model, ADRs |
+| `api-integration-expert` (**Piper**) | eCFR, openFDA, USITC DataWeb, HTS proxies |
+| `pwa-mobile-expert` (**Kit**) | Installability, service worker, offline, mobile quirks |
+| `security-expert` (**Quinn**) | Threat model and mandatory security review |
+| `agent-console-engineer` (**Ezra**) | Console back end: Claude API, step-loop jobs, proposals, Approve → GitHub commit |
 | `ui-designer-apple-liquid-glass` (**Sable**) | Apple Liquid Glass visual design |
 | `ux-designer-apple-hig` (**Wren**) | Apple HIG flows and interaction |
-| `ui-designer-android-material` | Material 3 visual design |
-| `ux-designer-android-material` | Android flows and interaction |
-| `qa-engineer` | Tests, accessibility and security testing, release sign-off |
-| `netlify-engineer` | Netlify config, env vars, Blobs, deploys, rollback |
-| `regulatory-affairs-specialist` | Country rule packs and export document packs |
-| `frontend-engineer` | Builds the platform-adaptive front end and document output |
+| `ui-designer-android-material` (**Indigo**) | Material 3 visual design |
+| `ux-designer-android-material` (**Remy**) | Android flows and interaction |
+| `qa-engineer` (**Tess**) | Tests, accessibility and security testing, release sign-off |
+| `netlify-engineer` (**Nova**) | Netlify config, env vars, Blobs, deploys, rollback |
+| `regulatory-affairs-specialist` (**Margot**) | Country rule packs and export document packs |
+| `frontend-engineer` (**Felix**) | Builds the platform-adaptive front end and document output |
 
 ## How the team works
 1. **The orchestrator runs the team.** For any multi-step goal, start it as the session agent so it can dispatch experts:

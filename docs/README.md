@@ -17,6 +17,7 @@ These docs are context for the expert agents that will build and run the app. Co
 | 09 | GitHub REST: committing approved changes with a fine-grained PAT | [09-github-commits.md](09-github-commits.md) |
 | 10 | Testing and accessibility (WCAG 2.2 AA) | [10-testing-and-accessibility.md](10-testing-and-accessibility.md) |
 | — | Decisions (ADR log): straight-to-main approvals, Netlify Free plan, fine-grained PAT | [decisions.md](decisions.md) |
+| — | Agent brains: model, name, personality and knowledge folder for each agent | [agent-brains.md](agent-brains.md) |
 | — | Expert roster: the agent team, one-line jobs, shared skills | [expert-roster.md](expert-roster.md) |
 
 ## Key findings and decisions

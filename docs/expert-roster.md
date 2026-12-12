@@ -2,32 +2,32 @@
 
 **The app:** an installable PWA on Netlify for the QA department of a dietary-supplement manufacturer in Tampa, FL. It compiles export documentation and Ministry of Health requirements for Europe and Asia. It is a static front end plus Netlify Functions, which make the Claude and GitHub calls. There are no other servers. It also includes an **Agent Console** where these agents can be chatted with and can propose changes that are committed only after human approval (see [06](06-agent-console.md), [07](07-agent-console-security.md)).
 
-Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill is `.claude/skills/<skill-id>/SKILL.md` (§4), with `name`, `description`, `model`, `personality` and a system prompt (format in [06 §1](06-agent-console.md)). The model shown is a starting suggestion: `opus` for judgment-heavy roles, `sonnet` for building roles.
+Each agent below is one file, `.claude/agents/<name>.md` (built), and each skill is `.claude/skills/<skill-id>/SKILL.md` (§4), with `name`, `description`, `model`, `personality` and a system prompt (format in [06 §1](06-agent-console.md)). Models, first names and personalities: see [agent-brains.md](agent-brains.md).
 
 ## 1. The team (15 agents)
 
 ### Required roles
 | # | Agent (`name`) | Persona | Model | One-line job |
 |---|----------------|---------|-------|--------------|
-| 1 | `orchestrator` | | opus | Runs the team: breaks the lead's goals into tasks, assigns them to the right agent, tracks progress, settles conflicts between agents and brings every proposed change to the lead for approval. |
-| 2 | `meta-agent` | | opus | Builds and improves the agents themselves: writes and revises `.claude/agents/*.md`, tunes prompts, models and tool access, and runs evals to show that a change made an agent better. |
-| 3 | `software-architect` | | opus | Owns the overall design: static site + Functions + Blobs + GitHub, repo layout, data model (rule packs, proposals, jobs), and the decision records every other agent builds against. |
-| 4 | `api-integration-expert` | | sonnet | Builds and maintains the Function proxies for eCFR, openFDA, USITC DataWeb and HTS: requests, caching, retries, key handling, and normalizing responses into the app's data model. |
-| 5 | `pwa-mobile-expert` | | sonnet | Makes the app installable and dependable on iPhone and Android: manifest, service worker, offline caching, update flow, iOS install guidance, and the call on whether a native wrapper is ever needed. |
-| 6 | `security-expert` | | opus | Owns the threat model and reviews every change touching auth, secrets, the GitHub token, the path allow-list, CSP, rate limits or prompt-injection defences; can block a release. |
-| 7 | `agent-console-engineer` | | sonnet | Builds the Agent Console back end and its wiring: agent list, streamed chat, background agent jobs, tool loop, proposals, and the Approve → GitHub commit → redeploy path. |
+| 1 | `orchestrator` | **Rowan** | opus | Runs the team: breaks the lead's goals into tasks, assigns them to the right agent, tracks progress, settles conflicts between agents and brings every proposed change to the lead for approval. |
+| 2 | `meta-agent` | **Ada** | opus | Builds and improves the agents themselves: writes and revises `.claude/agents/*.md`, tunes prompts, models and tool access, and runs evals to show that a change made an agent better. |
+| 3 | `software-architect` | **Arden** | opus | Owns the overall design: static site + Functions + Blobs + GitHub, repo layout, data model (rule packs, proposals, jobs), and the decision records every other agent builds against. |
+| 4 | `api-integration-expert` | **Piper** | sonnet | Builds and maintains the Function proxies for eCFR, openFDA, USITC DataWeb and HTS: requests, caching, retries, key handling, and normalizing responses into the app's data model. |
+| 5 | `pwa-mobile-expert` | **Kit** | sonnet | Makes the app installable and dependable on iPhone and Android: manifest, service worker, offline caching, update flow, iOS install guidance, and the call on whether a native wrapper is ever needed. |
+| 6 | `security-expert` | **Quinn** | opus | Owns the threat model and reviews every change touching auth, secrets, the GitHub token, the path allow-list, CSP, rate limits or prompt-injection defences; can block a release. |
+| 7 | `agent-console-engineer` | **Ezra** | opus | Builds the Agent Console back end and its wiring: agent list, streamed chat, step-loop agent jobs, tool loop, proposals, and the Approve → GitHub commit → redeploy path. |
 | 8 | `ui-designer-apple-liquid-glass` | **Sable** | sonnet | Designs the iOS-feel visual layer in Apple's Liquid Glass style (translucent materials, depth, typography, iconography), made to work on the web with accessible fallbacks. |
 | 9 | `ux-designer-apple-hig` | **Wren** | sonnet | Designs flows, navigation and interaction on iPhone/iPad by Apple's Human Interface Guidelines, including the iOS Add-to-Home-Screen experience. |
-| 10 | `ui-designer-android-material` | | sonnet | Designs the Android-feel visual layer in Material 3 / Material You (dynamic colour, shape, elevation, motion) within the same web codebase. |
-| 11 | `ux-designer-android-material` | | sonnet | Designs flows, navigation and interaction on Android by Material and Android guidance (back gesture, install prompt, adaptive layouts for foldables/tablets). |
-| 12 | `qa-engineer` | | sonnet | Owns the test strategy and suites (unit, function, contract, Playwright E2E, device and accessibility tests) and signs off that each release works. |
-| 13 | `netlify-engineer` | | sonnet | Owns the Netlify side: `netlify.toml`, Functions config and limits, environment variables and scopes, Blobs stores, deploy previews, rollbacks, and the GitHub → Netlify deploy pipeline. |
+| 10 | `ui-designer-android-material` | **Indigo** | sonnet | Designs the Android-feel visual layer in Material 3 / Material You (dynamic colour, shape, elevation, motion) within the same web codebase. |
+| 11 | `ux-designer-android-material` | **Remy** | sonnet | Designs flows, navigation and interaction on Android by Material and Android guidance (back gesture, install prompt, adaptive layouts for foldables/tablets). |
+| 12 | `qa-engineer` | **Tess** | sonnet | Owns the test strategy and suites (unit, function, contract, Playwright E2E, device and accessibility tests) and signs off that each release works. |
+| 13 | `netlify-engineer` | **Nova** | sonnet | Owns the Netlify side: `netlify.toml`, Functions config and limits, environment variables and scopes, Blobs stores, deploy previews, rollbacks, and the GitHub → Netlify deploy pipeline. |
 
 ### Added roles (needed for this app specifically)
 | # | Agent (`name`) | Model | One-line job | Why it is needed |
 |---|----------------|-------|--------------|------------------|
-| 14 | `regulatory-affairs-specialist` | opus | Curates and keeps current the per-country rule packs and the export document-pack templates (EU, UK, China, Japan, Korea, ASEAN, India…), with a source and a verification date for every requirement. | The app's main value is correct regulatory content. None of the APIs cover foreign Ministry of Health rules ([02](02-data-apis.md)), and no engineering role can judge it. It *proposes*; the human QA lead signs off. |
-| 15 | `frontend-engineer` | sonnet | Turns the four designers' work into one platform-adaptive web front end (components, routing, state, document-pack screens and PDF/DOCX output). | The designers specify and the PWA expert covers install/offline, but someone has to build the screens. Without this role, four design specs have no single owner in code. |
+| 14 | `regulatory-affairs-specialist` (**Margot**) | opus | Curates and keeps current the per-country rule packs and the export document-pack templates (EU, UK, China, Japan, Korea, ASEAN, India…), with a source and a verification date for every requirement. | The app's main value is correct regulatory content. None of the APIs cover foreign Ministry of Health rules ([02](02-data-apis.md)), and no engineering role can judge it. It *proposes*; the human QA lead signs off. |
+| 15 | `frontend-engineer` (**Felix**) | sonnet | Turns the four designers' work into one platform-adaptive web front end (components, routing, state, document-pack screens and PDF/DOCX output). | The designers specify and the PWA expert covers install/offline, but someone has to build the screens. Without this role, four design specs have no single owner in code. |
 
 **Considered but not added:** a separate accessibility specialist (shared by both UX designers and QA, below), a DevOps/CI engineer (covered by `netlify-engineer` + `qa-engineer`; there are no servers), a technical writer (each agent documents its own area; `orchestrator` keeps the index), a data engineer (the data is small JSON rule packs and cached API responses).
 
