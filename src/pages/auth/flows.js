@@ -97,11 +97,9 @@ export async function consumeLink() {
     ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type }));
     recovery = type === 'recovery';
   } else error = { status: 400 };
-  if (!error) {
-    const mode = q.get('mode') || 'callback';
-    history.replaceState(null, '', `/auth/?mode=${encodeURIComponent(mode)}`);
-    if (recovery) setRecoveryPending(true);
-  }
+  // Drop ?code= (and token_hash) after ANY outcome, keeping the mode: a spent code must never stay in the bar.
+  history.replaceState(null, '', `/auth/?mode=${encodeURIComponent(q.get('mode') || 'callback')}`);
+  if (!error && recovery) setRecoveryPending(true);
   // No PKCE verifier here means the link was opened in another browser or device. For a signup
   // confirmation the email is already confirmed by then, so the page can say so.
   const verifierMissing = Boolean(error) && (error.name === 'AuthPKCECodeVerifierMissingError' || /code verifier/i.test(error.message ?? ''));

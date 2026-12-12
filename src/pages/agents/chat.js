@@ -21,7 +21,7 @@ export function renderChat(root, agent, { backHref, navigate, openProposal }) {
   const taskBox = h('input', { type: 'checkbox', id: 'as-task' });
   const send = h('button', { type: 'submit', class: 'btn' }, 'Send');
   const stop = h('button', { type: 'button', class: 'btn btn--secondary', hidden: true }, 'Stop');
-  const clear = h('button', { type: 'button', class: 'btn btn--secondary btn--small' }, 'Clear conversation');
+  const clear = h('button', { type: 'button', class: 'btn btn--text btn--small' }, 'Clear conversation');
 
   const bubble = (role, text) => {
     const el = h('article', { class: `bubble bubble--${role}` }, h('p', { class: 'bubble__who' }, role === 'user' ? 'You' : name),
@@ -148,7 +148,18 @@ export function renderChat(root, agent, { backHref, navigate, openProposal }) {
     if (ok === false) input.value = text; // keep the text so it can be sent again
   });
   stop.addEventListener('click', () => { controller?.abort(); jobCtl?.abort(); });
-  clear.addEventListener('click', () => { clearHistory(name); history = []; log.replaceChildren(); status.textContent = 'Conversation cleared.'; });
+  // Clear asks for a second press so a stray tap cannot wipe the conversation.
+  let clearTimer = 0;
+  clear.addEventListener('click', () => {
+    if (!clearTimer) {
+      clear.textContent = 'Press again to clear';
+      status.textContent = 'Press Clear again to delete this conversation.';
+      clearTimer = setTimeout(() => { clearTimer = 0; clear.textContent = 'Clear conversation'; status.textContent = ''; }, 5000);
+      return;
+    }
+    clearTimeout(clearTimer); clearTimer = 0; clear.textContent = 'Clear conversation';
+    clearHistory(name); history = []; log.replaceChildren(); status.textContent = 'Conversation cleared.';
+  });
 
   setChildren(root,
     h('p', {}, h('a', { href: backHref, onclick: navigate(backHref) }, '← All agents')),

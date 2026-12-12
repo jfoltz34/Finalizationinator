@@ -53,5 +53,5 @@ export async function signOutAndGoHome() {
   } catch {
     /* ignore */
   }
-  location.assign('/');
+  location.replace('/');
 }

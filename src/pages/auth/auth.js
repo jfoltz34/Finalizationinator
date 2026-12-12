@@ -19,7 +19,7 @@ const TITLES = {
   reset: 'Choose a new password', callback: 'Signing you in', mfa: 'Two-step verification',
 };
 
-const go = (url) => location.assign(url);
+const go = (url) => location.replace(url); // post-auth hops replace the entry: Back never returns into a guard or a spent code
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 // ---------- building blocks ----------
@@ -231,7 +231,7 @@ async function mfaView() {
     hint: 'From your authenticator app.' });
   const submit = h('button', { type: 'submit', class: 'btn' }, 'Verify');
   const form = h('form', { novalidate: true, class: 'form' }, code.wrap, submit);
-  const signOutBtn = h('p', {}, h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => signOutAndGoHome() }, 'Sign out'));
+  const signOutBtn = h('p', { class: 'actions actions--after' }, h('button', { type: 'button', class: 'btn btn--text', onclick: () => signOutAndGoHome() }, 'Sign out'));
   const finish = (factorId) => form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = code.input.value.replace(/\s+/g, '');

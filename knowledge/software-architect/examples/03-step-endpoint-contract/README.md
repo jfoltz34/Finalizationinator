@@ -6,11 +6,11 @@
 
 **Why it's good** ([docs/04](../../docs/04-fetch-timeouts-and-http-status.md)):
 - `expectStep` makes retries safe. A stale client gets `409 step_mismatch` instead of running a step twice.
-- A lock with `onlyIfNew`, and a job save with `onlyIfMatch` (ETag). Two tabs can't both advance a job, and a crashed step's lock expires.
+- A lock with `onlyIfNew`, then a **re-load under the lock**, and a job save with `onlyIfMatch` on that read's ETag. Two tabs can't both advance a job or both run the model, and a crashed step's lock expires.
 - One error envelope with `requestId` and `retryable`. Messages never carry upstream bodies or secrets.
 - 409 rather than 423 for a busy job, and 429 with `Retry-After` for rate limits, as the MDN status pages describe.
 - The step budget (20) ends in `failed`, and `waiting_approval` always carries a `proposalId` (schema `if/then`).
 
 **Run:** `npm install && npm test`
 
-**Verified:** `# pass 9`, `# fail 0` (Node 22.23.5; re-run by the orchestrator 2026-12-12). The binding contract moves to `docs/` once the lead accepts it.
+**Verified:** `# pass 11`, `# fail 0` (Node 22.23.5, 2026-12-12, E1). The two new tests (a step finished between the pre-check and the lock; never delete a lock we don't own) fail against the earlier read-then-lock handler, as the D5 review found. The binding contract moves to `docs/` once the lead accepts it.

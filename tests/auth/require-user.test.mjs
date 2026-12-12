@@ -263,3 +263,51 @@ it("never logs the token", async () => {
 it("does not need crypto.randomUUID ids to be anything special", () => {
   expect(crypto.randomUUID()).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+describe("D25: server-side 401 reason (expired vs forged) for the authfail limit", () => {
+  const reasonOf = async (p) => { try { await p; } catch (e) { expect(e.status).toBe(401); return e.reason; } throw new Error("expected 401"); };
+
+  it("a genuine but expired token -> reason 'expired'", async () => {
+    expect(await reasonOf(requireUser(req(mock.mint({ kind: "expired", user: "admin", aal: "aal2" }))))).toBe("expired");
+    const now = Math.floor(Date.now() / 1000);
+    expect(await reasonOf(requireUser(req(signCustom(mock, { iat: now - 7200, exp: now - 3600 }))))).toBe("expired");
+  });
+
+  it("no Authorization header -> reason 'missing'", async () => {
+    expect(await reasonOf(requireUser(req(null)))).toBe("missing");
+  });
+
+  it.each(["none", "hs256", "tampered", "unknown-kid", "wrong-iss", "wrong-aud"])("forged or wrong token (%s) -> reason 'invalid'", async (kind) => {
+    // user "user": the mock's "tampered" kind rewrites sub/aal to the admin's, a no-op for an admin token
+    expect(await reasonOf(requireUser(req(mock.mint({ kind, user: "user", aal: "aal1" }))))).toBe("invalid");
+  });
+
+  it("an EXPIRED token signed by an attacker key (same kid) is 'invalid', not 'expired': the signature is checked first", async () => {
+    const attacker = createKeys(mock.keys.kid);
+    const t = signJwt(buildClaims({ issuer: mock.issuer, user: "admin", aal: "aal2", ttl: -600 }), { keys: attacker });
+    expect(await reasonOf(requireUser(req(t)))).toBe("invalid");
+  });
+
+  it("expired AND wrong iss -> 'invalid'; malformed header, garbage, 9 KB -> 'invalid'", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    expect(await reasonOf(requireUser(req(signCustom(mock, { iss: "https://evil.example/auth/v1", exp: now - 600 }))))).toBe("invalid");
+    expect(await reasonOf(requireUser(req(null, { headers: { authorization: "Basic abc" } })))).toBe("invalid");
+    expect(await reasonOf(requireUser(req("not a jwt")))).toBe("invalid");
+    expect(await reasonOf(requireUser(req(signCustom(mock, { pad: "x".repeat(9000) }))))).toBe("invalid");
+  });
+
+  it("getuser mode: Supabase's 401 cannot be told apart, so it counts as 'invalid' (conservative)", async () => {
+    vi.stubEnv("SUPABASE_JWT_VERIFY", "getuser");
+    expect(await reasonOf(requireUser(req(mock.mint({ kind: "expired", user: "user" }))))).toBe("invalid");
+  });
+
+  it("the reason never reaches the response body or headers", async () => {
+    const { toResponse } = await import("../../netlify/functions/_lib/auth.mts");
+    let err; try { await requireUser(req(mock.mint({ kind: "expired", user: "user" }))); } catch (e) { err = e; }
+    const r = toResponse(err, "r");
+    const text = await r.text();
+    expect(JSON.parse(text)).toEqual({ error: "unauthorized", requestId: "r" });
+    expect(text).not.toContain("expired");
+    expect([...r.headers.values()].join(" ")).not.toContain("expired");
+  });
+});

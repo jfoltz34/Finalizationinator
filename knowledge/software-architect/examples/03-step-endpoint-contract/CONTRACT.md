@@ -1,4 +1,4 @@
-# Contract: `POST /api/jobs/:id/step` (draft v1)
+# Contract: `POST /api/jobs/:id/step` (draft v1.1, 2026-12-12: lock, then re-load and re-check)
 
 Owner: `software-architect`. Builders: `agent-console-engineer` (function), `frontend-engineer` (loop). Reviewers: `security-expert`, `qa-engineer`.
 Status: **draft example** for the knowledge folder; the binding version belongs in `docs/` once the lead accepts it.
@@ -61,17 +61,17 @@ Choices, with sources: `409` for the lock rather than `423 Locked`, because MDN 
 ## Server algorithm (what makes it safe)
 
 1. Origin, session, content type, body schema, job id format (cheap checks first, no Blobs or Claude call yet).
-2. `getWithMetadata("jobs/<id>", {type:"json"})` from a **strong-consistency** store; keep the `etag`.
-3. Terminal status → `job_finished`; `step ≠ expectStep` → `step_mismatch`.
-4. Lock: `setJSON("locks/<id>", {until}, {onlyIfNew: true})`. If not `modified`, read it; if `until` is past (a crashed step), take it over with `{onlyIfMatch: <lock etag>}`; otherwise `job_busy` + `Retry-After`.
-5. One step with `AbortSignal.timeout(…)` well inside the sync limit.
-6. Save the job with `{onlyIfMatch: <job etag>}`; if not `modified`, another writer won → `job_busy` (nothing returned as done).
-7. Release the lock in `finally`; return 200.
+2. Pre-check (optional, saves a lock write for stale clients): `getWithMetadata("jobs/<id>", {type:"json"})` from a **strong-consistency** store; terminal → `job_finished`; `step ≠ expectStep` → `step_mismatch`. This read is **not** trusted for the save.
+3. Lock: `setJSON("locks/<id>", {until, owner}, {onlyIfNew: true})` with a random `owner`. If not `modified`, read it; if `until` is past (a crashed step), take it over with `{onlyIfMatch: <lock etag>}`; otherwise `job_busy` + `Retry-After`.
+4. **Under the lock, re-load the job (strong) and re-check** terminal status and `step === expectStep`; keep **this** read's `etag`. Another stepper may have finished between step 2 and step 3; without the re-check the second stepper runs the model and its tools (for example `propose_changes` creates a duplicate proposal) before its save fails.
+5. One step with `AbortSignal.timeout(…)` inside the request deadline (docs/13 §4.6).
+6. Save the job with `{onlyIfMatch: <etag from step 4>}`; if not `modified`, another writer won → `job_busy` (nothing returned as done).
+7. Release the lock in `finally`, only if its `owner` is still ours; return 200.
 
 Blobs calls and options are from the `@netlify/blobs` 11.1.13 type definitions (see [docs/05](../../docs/05-netlify-blobs.md)).
 
 ## Not covered / open
 
 - Per-user rate limit and token cap checks are named but not implemented in the example.
-- `store.delete(lockKey)` is unconditional (the Blobs types show no conditional delete), so a step that overran its lock TTL can delete a lock another tab took over. Keep the step timeout well below the lock TTL (20 s vs 60 s here). **[verify]** whether Netlify adds conditional delete.
+- `store.delete(lockKey)` is unconditional (the Blobs types show no conditional delete), so release re-reads the lock and deletes it only when `owner` is ours. A small gap remains between that read and the delete; keep the step timeout well below the lock TTL (20 s vs 60 s here). **[verify]** whether Netlify adds conditional delete.
 - Exact sync time limit on Free: **[verify]** (see [docs/04](../../docs/04-netlify-functions-platform.md)).

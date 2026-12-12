@@ -5,6 +5,7 @@ import { h, setChildren, focusHeading } from '../../app/dom.js';
 import { api, describeError, ApiError, mfaUrl } from '../../app/api.js';
 import { renderChat } from './chat.js';
 import { renderProposal, isProposalId } from './proposal.js';
+import { popIsOurs } from './dialogs.js';
 
 boot({ current: 'agents' });
 const root = document.getElementById('console-root');
@@ -23,7 +24,7 @@ function navigate(href) {
     route();
   };
 }
-window.addEventListener('popstate', () => route());
+window.addEventListener('popstate', () => { if (popIsOurs()) return; route(); }); // a dialog's own history entry is not a page change
 
 function guard(text, extra) {
   document.title = 'Agents - Supplement Export QA';
@@ -78,7 +79,7 @@ async function start() {
     return guard(describeError(err));
   }
   if (me.role !== 'super_admin') return guard('This page is for super_admin.');
-  if (me.mfaRequired) return location.assign(mfaUrl(location.pathname + location.search));
+  if (me.mfaRequired) return location.replace(mfaUrl(location.pathname + location.search)); // replace: Back must not return to the guard
   try {
     agents = (await api('/api/agents')).agents.filter((a) => typeof a?.name === 'string' && NAME_RE.test(a.name));
   } catch (err) {

@@ -109,6 +109,8 @@ Exact interface: docs/13 §5. In plain words:
 | `requireConsole(req)` | `requireUser` + `requireRole(["super_admin"], { aal: "aal2" })`; break-glass audited | as above |
 | `requireStepUp(user)` | Newest `totp` `amr` entry ≤ 600 s old | 403 `step_up_required` |
 
+Every 401 carries a server-side `reason` on the thrown `HttpError` (never in the response body, which stays `{ error: "unauthorized", requestId }`): `expired` = a genuine token whose only fault is `exp` (jose checks the signature before the claims), `missing` = no `Authorization` header, `invalid` = everything else (bad signature, shape, alg, unknown `kid`, wrong claims, a getUser refusal). Decision D25: the per-IP `authfail` limit counts `invalid` (and the caller decides on `missing`), not `expired`, so a stale tab in a shared office can't lock everyone out, while forgery still can't escape the limit: a token only reaches `expired` after its signature verified. In `getuser` mode Supabase's 401 can't be told apart, so it counts as `invalid`.
+
 How the token is verified (`SUPABASE_JWT_VERIFY`, D1):
 - **`auto`** (default): an ES256/RS256 token is checked locally against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (cached ≤ 10 min); getUser is used only if the JWKS holds no ES256/RS256 key.
 - **HS256 is refused before any network call, in every mode (D16).** We never verify HS256; we don't hold the secret (ADR-006). So rotating the project to an **ES256 signing key is a hard go-live requirement** (§7.2, §10 V8).
@@ -141,6 +143,8 @@ Names only; values never go in the repo, docs, chat or logs. Full table: docs/13
 | `SUPABASE_PUBLISHABLE_KEY` | Functions | same publishable key |
 | `SUPABASE_JWT_VERIFY` | Functions | unset (= `auto`) |
 | `REQUIRE_AAL2` | Functions | unset (= `true`); `false` only for break-glass (§9) |
+| `SITE_URL` | Functions | **required in production**: the production origin, e.g. `https://<site>.netlify.app` (or the custom domain if it is primary). The POST `Origin` check (Approve, chat, jobs, reject) and the allowed origin come from it; missing or unparsable in production → every POST answers `503 config_error` (docs/13 §2.5, D21). Must be the same origin as the Supabase Site URL and redirect URLs (§2.1, §7.2). |
+| `FUNCTION_TIME_LIMIT_MS` | Functions | optional; leave **unset** (default `26000`) until the real Free-plan synchronous limit is read after the first deploy **[verify]**, then set it in ms (D20, docs/13 §8). Not an auth setting; listed so §7.4 is complete. |
 
 **Never create:** `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` (their presence makes gated routes 503 and fails the build, SEC-ENV). **Delete if present:** `APP_PASSWORD_HASH`, `SESSION_SECRET` (retired, ADR-004). The Google client secret and the SMTP password live **only** in the Supabase dashboard, never in Netlify.
 
@@ -158,7 +162,7 @@ Only the project owner does this, in the Supabase SQL editor. The app has no "pr
    `select factor_type, status from auth.mfa_factors where user_id = '<uuid>';` → expect a `totp` row with `status = 'verified'`.
 5. Owner promotes:
    `update public.profiles set role = 'super_admin' where id = '<uuid>' returning id, role;` → expect exactly **1 row**.
-   0 rows means no profile row: the user signed up before the migration. Run the backfill in §7.1 step 5, then repeat.
+   0 rows means a **wrong uuid** (copy it again from Authentication → Users) or a **failed trigger** (check `select 1 from public.profiles where id = '<uuid>';` and that `on_auth_user_created` exists on `auth.users`). The migration already gave every existing user a row, so "signed up before the migration" is not a cause.
 6. Owner adds a row to the log below and commits it in a reviewed session (docs/11 isn't changed through Console Approve).
 7. Takes effect on the person's next request: `/api/me` returns `role: "super_admin"` and, once they are at `aal2`, `mfaRequired: false`.
 
@@ -184,8 +188,7 @@ Do these in order. Agents document; **the owner performs them** (D10). Until don
    - `select policyname, cmd, roles from pg_policies where schemaname = 'public' and tablename = 'profiles';` → one row, `SELECT`, `{authenticated}`
    - `select grantee, privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name = 'profiles' and grantee in ('anon','authenticated');` → only `authenticated | SELECT`
 4. Sign up a throwaway account and check `select role from public.profiles where id = '<its uuid>';` → `user`. Delete the throwaway in Authentication → Users; its profile row goes too (cascade).
-5. Only if users existed **before** the migration, backfill their rows (role `user`):
-   `insert into public.profiles (id) select id from auth.users on conflict (id) do nothing;`
+5. No separate backfill is needed: the migration itself gives every user who signed up before it a `user` row (an idempotent `insert … select id from auth.users … on conflict do nothing`, id only). Check: `select count(*) from auth.users u left join public.profiles p on p.id = u.id where p.id is null;` → `0`.
 
 ### 7.2 Supabase dashboard
 | Where (Supabase Dashboard) | Setting | Value | Source |
@@ -219,7 +222,7 @@ Do these in order. Agents document; **the owner performs them** (D10). Until don
 5. Copy Client ID and Client Secret into Supabase (§7.2, Google). Don't paste the secret anywhere else.
 
 ### 7.4 Netlify
-1. Set the env vars in §5 (Builds scope for `VITE_*`, Functions scope for the rest), production context.
+1. Set the env vars in §5 (Builds scope for `VITE_*`, Functions scope for the rest), production context, including `SITE_URL` (required; without it every POST is `503 config_error`). Leave `FUNCTION_TIME_LIMIT_MS` unset until the Free-plan limit is known. The complete list of every variable the app reads, auth and non-auth, is the env table in [README.md → Deploy](../README.md#deploy-netlify-free-plan-adr-002); the contract is docs/13 §8.
 2. Delete `APP_PASSWORD_HASH` and `SESSION_SECRET` if they exist.
 3. Redeploy. Check the deployed CSP has `connect-src 'self' https://hifazyjrnbhkchlrzyqq.supabase.co` (generated from `VITE_SUPABASE_URL`, L-8).
 
