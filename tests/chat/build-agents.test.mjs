@@ -52,10 +52,6 @@ describe("agents.json bundle", () => {
     expect(a.knowledge.files.some((f) => f.path.endsWith("package-lock.json") || f.path.endsWith("package.json"))).toBe(false);
   });
 
-  it("an agent with no knowledge folder still builds", () => {
-    const a = bundle.agents.find((x) => x.name === "supabase-auth-engineer");
-    expect(a.knowledge).toMatchObject({ files: [], totalBytes: 0, truncated: false });
-  });
 });
 
 describe("build failures and the 200 KB cap", () => {
@@ -84,6 +80,9 @@ describe("build failures and the 200 KB cap", () => {
     const a = buildAgent(agent(r, "z", "name: z\ndescription: The z agent.\nmodel: haiku\nskills:\n- s1"), { rootDir: r });
     expect(a).toMatchObject({ personality: "The z agent.", color: null, modelId: "claude-haiku-5-5" });
     expect(a.prompt).toContain("Skill one body");
+    // no knowledge/z/ folder: still builds, with an explicit note in the prompt
+    expect(a.knowledge).toMatchObject({ files: [], totalBytes: 0, truncated: false });
+    expect(a.prompt).toContain("There is no knowledge/z/ folder yet");
   });
   it("truncates at the cap with a notice and lists later files as truncated", () => {
     const r = tmpRoot();

@@ -11,6 +11,7 @@ Notes from the official Claude API and GitHub REST documentation, plus worked ex
 | [04-models.md](docs/04-models.md) | Current model IDs, limits, which to use | platform.claude.com models overview |
 | [05-github-git-database-commits.md](docs/05-github-git-database-commits.md) | refs, commits, trees, required headers; why not the Contents API | GitHub REST docs (github/docs + OpenAPI) |
 | [06-fine-grained-pat-and-rate-limits.md](docs/06-fine-grained-pat-and-rate-limits.md) | Creating a least-privilege token; rate-limit headers and back-off | GitHub docs (github/docs) |
+| [07-prompt-caching.md](docs/07-prompt-caching.md) | Cache breakpoints, render order, TTL, prices, minimums, how the Console caches the system block | platform.claude.com prompt-caching (via the claude-api skill) |
 
 ## Examples (all run, Node 22.23.5)
 | Example | What it shows | Result |
