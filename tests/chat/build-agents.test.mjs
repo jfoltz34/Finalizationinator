@@ -1,6 +1,6 @@
 // B3: scripts/build-agents.mjs (L-3, L-4, docs/13 §4.3).
 import { describe, it, expect, beforeAll } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildAgents, ROOT } from "./helpers.mjs";
@@ -101,5 +101,17 @@ describe("build failures and the 200 KB cap", () => {
     expect(out.truncated).toBe(true);
     expect(out.text).toMatch(/Truncated at the 200 KB knowledge cap: 400 of 600 bytes included/);
     expect(out.text).not.toContain("BBB");
+  });
+
+  it("skips symlinks, so a link cannot pull a file from outside the knowledge folder into a prompt (R3 finding 7)", () => {
+    const k = mkdtempSync(join(tmpdir(), "kn-link-"));
+    const outside = mkdtempSync(join(tmpdir(), "kn-outside-"));
+    writeFileSync(join(outside, "secret.md"), "OUTSIDE-FILE");
+    mkdirSync(join(outside, "dir"));
+    writeFileSync(join(outside, "dir", "x.md"), "OUTSIDE-DIR");
+    writeFileSync(join(k, "README.md"), "# K\n");
+    symlinkSync(join(outside, "secret.md"), join(k, "link.md"));
+    symlinkSync(join(outside, "dir"), join(k, "linkdir"));
+    expect(knowledgeCandidates(k).map((f) => f.p.slice(k.length + 1))).toEqual(["README.md"]);
   });
 });

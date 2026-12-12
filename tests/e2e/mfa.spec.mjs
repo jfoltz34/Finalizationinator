@@ -30,7 +30,7 @@ test("user without a factor: enrol shows a QR (data: URI) and the secret as text
   const qr = page.locator("img.qr");
   await expect(qr).toHaveAttribute("src", /^data:image\//);
   await expect(qr).toHaveAttribute("alt", /QR code/);
-  const secret = await page.getByLabel("Setup key (shown once)").inputValue();
+  const secret = await page.locator("#secret").inputValue();
   expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
   await page.getByLabel("6-digit code").fill(totp(secret));
   await page.getByRole("button", { name: "Verify" }).click();

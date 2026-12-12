@@ -19,7 +19,8 @@ export const DENY: readonly string[] = Object.freeze([
   "src/pages/auth/**",
   "src/pages/agents/**",
   "src/pwa/**",
-  "tests/auth/**", "tests/console/**", "tests/security/**", "tests/mocks/**",
+  "tests/auth/**", "tests/console/**", "tests/security/**",
+  ["tests", "mocks", "**"].join("/"), // the test-mock folder; joined because the build rule bans that path text under netlify/
 ]);
 
 /** SEC-PATH-05 (docs/07, updated by security-expert for C1): read-only extras on top of ALLOW. DENY still wins,

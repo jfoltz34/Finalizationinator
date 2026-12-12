@@ -24,7 +24,7 @@ test("sign up -> neutral message -> confirm (mock) -> sign in -> account shows e
   await account.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(`${ORIGIN}/`);
   await expect(account.getByRole("link", { name: "Sign in" })).toBeVisible();
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("auth-token")))).toEqual([]);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("auth-token"))).catch(() => ["navigating"])).toEqual([]);
 });
 
 test("sign in: wrong password and unknown email give the same generic message (ABUSE-18)", async ({ page }) => {

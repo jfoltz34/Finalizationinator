@@ -1,42 +1,58 @@
-# 08 — Handling long agent jobs within Netlify's time limits
+# 08 — Long agent jobs within Netlify's time limits (step loop)
 
-A chat turn fits in a streaming function. A **task** (agent calls eCFR, HTS, reads rule packs, drafts a document pack or a code change) can take minutes, which is longer than a synchronous function may run. Exact limits: see [04 §5](04-netlify-architecture.md) **[verify]**.
+A chat turn fits in one streaming function call. A **task** (read rule packs, compare them, draft a change) can take minutes, which is longer than a synchronous function may run. Exact limit: `FUNCTION_TIME_LIMIT_MS`, default 26000 ms **[verify the Free-plan limit; `@netlify/functions` says 30 s, older notes 10 s or 26 s]**. The owner sets the real value after the first deploy (Rowan decision, C1).
 
-## Free plan: step loop (default, [ADR-002](decisions.md))
-Background functions may not be available on Netlify Free **[verify]**, so the default runner needs none:
-1. `POST /api/agents/:name/jobs` → creates `jobs/<id>` (task, messages = [], step = 0) in Blobs, returns `{jobId}`.
-2. The browser calls `POST /api/jobs/:id/step` in a loop. Each call loads the state, makes **one** Claude call (bounded `max_tokens`, timeout well inside the sync limit), runs the returned tool calls, appends events, saves state and returns `{status, events, done}`.
-3. It stops at `end_turn`, a proposal, an error, cancel, or the step/token budget (e.g. 20 steps).
-4. A per-job lock key (strong consistency, 60 s TTL) stops two tabs from stepping the same job at once. A step that crashes leaves the last saved state, so the next call simply retries.
-5. If the phone sleeps, the job pauses. Reopening the console resumes stepping from Blobs.
+**Binding:** [ADR-002](decisions.md) (Netlify Free, no paid features) and the contract in [docs/13 §4.5-4.7, §6.1](13-app-contract.md). Security controls: [docs/07](07-agent-console-security.md) SEC-AI-01..06, SEC-RL-02/03. Implementation (owner `agent-console-engineer`, C1): `netlify/functions/jobs-create.mts`, `job-step.mts`, `job-get.mts`, the job store in `netlify/functions/_lib/proposals.mts`.
 
-Cost: one function invocation per step, well within Free usage for a small QA team.
+## 1. The step loop (the only runner)
+Background functions may not be available on Netlify Free **[verify]**, so the browser drives the job one step at a time:
 
-## Pattern if background functions are available: start → background run → poll
 ```
-Browser                    /api/agents/:name/jobs (sync)          agent-run-background (≤15 min)        Blobs
-  │ POST {task}  ───────────▶ auth, rate-limit, create job ─────────────────────────────────────────▶ jobs/<id> {queued}
-  │                           fetch(/.netlify/functions/agent-run-background, {jobId, X-Internal-Sig})
-  │ ◀──── 202 {jobId}         (background fn answers 202 at once)
-  │                                                                  loop: Claude call → tools → append events ▶ jobs/<id>/events/<n>
-  │ GET /api/jobs/<id> every 2 s (backoff to 5 s) ◀────────────────── status/progress/result ◀──────────── jobs/<id>
-  │                                                                  on finish: proposal? ─────────────▶ proposals/<pid>
+Browser                                   Functions                                  Blobs "jobs" (strong)
+POST /api/agents/:name/jobs {task} ──────▶ console gate, `jobs` limit, cap 3 active ─▶ ${ctx}:job/<id> {queued, step 0}
+  ◀── 201 {jobId, status:"queued", step:0}
+loop:
+POST /api/jobs/:id/step {expectStep:n} ──▶ console gate again (token + FRESH role + aal)
+                                           strong read + etag; finished? step ≠ n?
+                                           lock ${ctx}:lock/<id> (onlyIfNew, 60 s TTL)
+                                           ONE Claude call (deadline) + its tool calls
+                                           save with onlyIfMatch(etag); release lock ──▶ job {step n+1, events…}
+  ◀── 200 {step, status, done, events (this step only), budget}
+  while status == "running": call again at once
 ```
-Details:
-- **Trigger** the background function from the sync function with an **internal HMAC signature** header (`INTERNAL_SECRET`), and have the background function reject unsigned calls, because background functions have public URLs too.
-- **Job record** `{id, agent, status: queued|running|waiting_approval|done|failed|cancelled, step, startedAt, deadline, usage, error, proposalId}` with **strong consistency**.
-- **Progress events** are written as separate keys (`jobs/<id>/events/0007`) instead of rewriting one big array. That avoids lost updates. The poll endpoint returns events after a cursor.
-- **Time budget:** the background function records `deadline = start + 14 min`. Before each Claude call it checks remaining time; if < 2 min, it saves a **checkpoint** (messages so far, step) and **re-invokes itself** with `{jobId, resume: true}` (max 3 continuations). That handles tasks longer than 15 min without losing work.
-- **Each Claude call is bounded:** `max_tokens` sized for one step, request timeout ~120 s, SDK retries on 429/529.
-- **Cancellation:** the UI sets `cancelRequested` in the job record; the loop checks it between steps.
-- **Idempotency:** the start endpoint accepts an `Idempotency-Key` header (stored in Blobs) so a double-tap doesn't start two jobs.
-- **Payload sizes:** pass only `jobId` to the background function; the task text is in Blobs. Background request bodies are small.
-- **Cleanup:** a scheduled function deletes job data older than 30 days (keep audit events).
-- **iOS:** polling stops when the PWA is backgrounded; on `visibilitychange` → visible, refetch the job. Results live in Blobs, so nothing is lost.
 
-## Why not keep one long streaming connection?
-Streaming functions are still bound by the function execution limit, and phones drop connections when the screen locks. Use streaming only for one interactive turn; use background jobs plus polling for anything with a tool loop.
+- **One step = at most one Claude call** plus the tools it asks for (`read_repo_file`, `propose_changes`; docs/13 §4.11). The call uses the agent's L-4 model, the same cached system prompt and tool list as chat, `tool_choice: auto`, `output_config.effort: "medium"`, `max_tokens` = min(8192, tokens left). No sampling parameters are ever sent.
+- **Deadline:** each step takes `t0` at handler entry and aborts the Claude call at `FUNCTION_TIME_LIMIT_MS − 1500 ms − elapsed` (at least 1 s; `_lib/http.mts deadlineSignal`). A timed-out or failed call returns `504 upstream_timeout` / `502 upstream_error` and **leaves the job unchanged** (same `step`), so the client simply retries with the same `expectStep`.
+- **Statuses** (docs/13 §6.1): `queued → running → waiting_approval | done | failed | cancelled`.
+  - `end_turn` (or `max_tokens`, `refusal`) → `done`.
+  - A stored proposal → `waiting_approval` with `proposalId`; the client stops and opens the review screen. Approve is a separate, human step ([06](06-agent-console.md), docs/13 §4.9).
+  - `{expectStep, cancel: true}` → `cancelled`, no Claude call.
+- **Budgets** (SEC-AI-06): at most 20 steps and 160 000 tokens per job. Tokens counted = input + cache-write + output (cache reads are excluded: they re-read the same prompt prefix at a tenth of the price; `knowledge/agent-console-engineer/docs/07-prompt-caching.md`). The step that reaches either limit, or a step started with none left, ends the job `failed` with the event `{type:"error", text:"budget_exhausted"}`.
+- **Events:** `{seq, type, at, text?, tool?, ok?, proposalId?}`, type ∈ `text | tool_use | proposal | error | budget`; the record keeps the last 200; `seq` keeps counting. Tool events carry a server-made summary (a path or "N files"), never file contents. `GET /api/jobs/:id?after=<seq>` returns the job summary and up to 200 events after `seq`; the Claude message history (`messages`) is never returned.
+- **State size:** the job record is capped at 4 MB; beyond that the job fails with `state_too_large` instead of growing.
 
-## Alternatives if limits get in the way
-- Anthropic **Message Batches API** for large, non-interactive runs (e.g. re-verify all 15 rule packs overnight): asynchronous, cheaper, results retrieved later by a scheduled function.
-- Move the agent runner to a long-running worker (e.g. a container service) and keep Netlify for UI + gate. Only worth it if jobs regularly exceed 3 × 15 min.
+## 2. Concurrency and safety
+| Risk | Control |
+|---|---|
+| Double tap / network retry re-runs a step | `expectStep` must equal `job.step` → else `409 step_mismatch` with `currentStep` |
+| Two tabs step the same job | per-job lock `${ctx}:lock/<id>` (`onlyIfNew`, 60 s TTL; an expired lock from a crashed step is taken over with `onlyIfMatch`) → `409 job_busy` + `Retry-After` |
+| A write lost between read and save | the save is `onlyIfMatch(etag)` → `409 job_busy`; nothing is reported as done |
+| A demoted admin keeps stepping an old job | `requireConsole` runs on **every** step: token, fresh `profiles.role`, `aal2` |
+| Flooding | `jobs` 10/h and `step` 240/h per user; at most 3 `queued`/`running` jobs across all users (jobs idle for over an hour stop counting) → `429` |
+| Double "start job" | optional `Idempotency-Key` (1-64 `[A-Za-z0-9_-]`): the same user and key within 24 h returns the existing job with `200` |
+| Preview deploys spending on the real key | jobs-create and job-step answer `503 config_error` outside production unless `ANTHROPIC_BASE_URL` is a loopback test override (SEC-ENV-03) |
+
+**[verify] atomicity:** the local `@netlify/blobs` test server does not make `onlyIfNew`/`onlyIfMatch` atomic under concurrency: two truly parallel steps can both pass the lock. The tests therefore assert that the job still advances exactly one step with one history. Confirm on the live Blobs service before relying on the lock for cost control; the step budget and spend cap (SEC-RL-03) bound the damage either way.
+
+## 3. Client loop (frontend-engineer)
+- Call `step` again at once while `status === "running"`.
+- On `job_busy`, `429`, `502` or `504`: back off 1 s, 2 s, 4 s (max 3 tries), honouring `Retry-After`.
+- On `step_mismatch`: `GET /api/jobs/:id`, resync `step`, continue.
+- On `visibilitychange` → visible: `GET /api/jobs/:id?after=<last seq>` and resume. If the phone sleeps, the job simply pauses; nothing runs server-side between steps.
+- Stop on `waiting_approval` (open the proposal), `done`, `failed`, `cancelled`.
+
+## 4. Not used (and why)
+- **Background functions** (15 min) would allow a server-side loop, but may need a paid plan **[verify]** and add a second, internally signed entry point. Not used under ADR-002.
+- **One long streaming connection:** still bound by the function limit, and phones drop connections when the screen locks.
+- **Message Batches API:** fits large non-interactive runs (re-verify all rule packs overnight) and would need a scheduled function to collect results; a candidate for later, not part of v1.
+- **Cleanup:** job records are small and keyed by ULID; a scheduled cleanup of jobs older than 30 days is a later task (audit events are kept).

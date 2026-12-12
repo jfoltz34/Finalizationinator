@@ -5,7 +5,7 @@
 // - a capped JSON body reader and SSE framing (§4.4)
 // Error bodies come only from toResponse() in auth.mts (§2.4). Env reads go through config.mts (SEC-ENV-02).
 import { HttpError, requireConsole, toResponse, type AuthUser, type Role } from "./auth.mts";
-import { loadAuthConfig, readEnv } from "./config.mts";
+import { deployContext, loadAuthConfig, readEnv } from "./config.mts";
 import { checkAuthFail, enforce, noteAuthFail, type Kind } from "./ratelimit.mts";
 import { tryAudit } from "./audit.mts";
 
@@ -51,7 +51,7 @@ export function requireMethod(req: Request, ...allowed: string[]): void {
  */
 export function expectedOrigin(): string | null {
   const origin = (u: string | undefined) => { if (!u) return null; try { return new URL(u).origin; } catch { return null; } };
-  const ctx = readEnv("CONTEXT") || "dev";
+  const ctx = deployContext(); // B2's reader: a missing CONTEXT on Netlify counts as production (R3 finding 5)
   if (ctx === "production") return origin(readEnv("SITE_URL"));
   return origin(readEnv("DEPLOY_PRIME_URL")) ?? origin(readEnv("URL")) ?? (ctx === "dev" ? "http://localhost:8888" : null);
 }
@@ -64,7 +64,7 @@ export function requireJsonPost(req: Request): void {
   if (sfs !== null && sfs !== "same-origin") throw new HttpError(403, "forbidden_origin");
   const origin = req.headers.get("origin");
   const expected = expectedOrigin();
-  if (!expected && (readEnv("CONTEXT") || "dev") === "production") throw new HttpError(503, "config_error"); // SITE_URL unset
+  if (!expected && deployContext() === "production") throw new HttpError(503, "config_error"); // SITE_URL unset
   if (!origin || origin === "null" || !expected || origin !== expected) throw new HttpError(403, "forbidden_origin");
 }
 
