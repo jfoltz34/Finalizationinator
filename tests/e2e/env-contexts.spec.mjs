@@ -1,7 +1,7 @@
 // Config and context gates that need a runner started with a different environment (ABUSE-19, 28..32).
 // D1 starts a second runner per case, e.g.  CONTEXT=deploy-preview URL=https://preview.example PORT=8888 npm run start:e2e
 // and runs  E2E_CONTEXT=deploy-preview npx playwright test env-contexts --project=desktop-chromium
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import { ORIGIN, mintToken, postHeaders, authHeaders } from "./helpers.mjs";
 
 const ctx = process.env.E2E_CONTEXT;

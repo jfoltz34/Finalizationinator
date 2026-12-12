@@ -1,6 +1,6 @@
 // Agent Console specs, written to docs/13 (v2). They need C1 (jobs, proposals, Approve) and C2 (agents + guide pages).
 // Disabled with test.fixme until D1 sets E2E_CONSOLE=1. UI selectors are guesses from docs/13 and the design notes [verify].
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect } from "./fixtures.mjs";
 import { SB, ANTH, GH, ORIGIN, ADMIN_ID, PASSWORD, mintToken, authHeaders, postHeaders, getJson, postJson, resetMocks, signInUi, verifyTotpUi, consoleTest } from "./helpers.mjs";
 import { TEST_TOTP_SECRET } from "../mocks/tokens.mjs";
 
@@ -426,4 +426,21 @@ ctest("interleaved job steps: two steppers with the same expectStep make exactly
   expect(claude).toBe(1);
   const job = (await (await request.get(`/api/jobs/${jobId}`, { headers: authHeaders(t) })).json()).job;
   expect(job.step).toBe(1);
+});
+
+ctest("a WRONG step-up code at Approve keeps the session: still signed in, no 'No authenticator is set up', Approve still available", async ({ page, request }) => {
+  const t = await adminToken();
+  await newProposal(request, t);
+  await signInUi(page, "admin@test.local", PASSWORD, `&next=${encodeURIComponent("/agents/?agent=regulatory-affairs-specialist")}`);
+  await verifyTotpUi(page, TEST_TOTP_SECRET);
+  await page.getByRole("button", { name: /review proposal/i }).click();
+  await page.getByRole("button", { name: /^approve/i }).click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel(/code/i).fill("000000");
+  await dlg.getByRole("button", { name: /approve|commit/i }).click();
+  await expect(dlg.getByRole("alert").or(dlg.getByRole("status"))).toContainText(/code|try again/i);
+  await expect(page.getByText(/No authenticator is set up/i)).toHaveCount(0);
+  await expect(page.locator("[data-account]")).toContainText("admin@test.local"); // not signed out
+  await expect(page).toHaveURL(/\/agents\//);
+  expect(await getJson(`${GH}/__test/commits`)).toHaveLength(0);
 });

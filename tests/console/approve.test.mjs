@@ -467,3 +467,117 @@ describe("GitHub failures (SEC-GH-03, R4 15b/15c)", () => {
     expect(await status(p.id)).toBe("pending");
   });
 });
+
+describe("W5 fixes: diff_truncated (D27), message rule (D24/Q-4), deadline-bounded re-read and trailer recovery (Q-6)", () => {
+  const sameAudit = async (id) => (await auditTypes()).filter((e) => e.data?.proposalId === id).map((e) => e.type);
+
+  it("a truncated diff → 422 diff_truncated before the lease: status untouched, no approve_attempt, no GitHub call", async () => {
+    const p = await storeRaw();
+    const rec = (await prp.loadProposal(p.id)).p;
+    rec.diff[0].truncated = true;
+    await getStore({ name: "proposals", consistency: "strong" }).setJSON(`dev:prp/${p.id}`, rec);
+    const before = W.gh.state.requests.length;
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(422);
+    expectStdHeaders(expect, res);
+    expect((await res.json()).error).toBe("diff_truncated");
+    const stored = (await prp.loadProposal(p.id)).p;
+    expect(stored.status).toBe("pending");
+    expect(stored.approvingUntil).toBeNull();
+    expect(W.gh.state.requests.length).toBe(before);
+    const types = await sameAudit(p.id);
+    expect(types).not.toContain("approve_attempt");
+    expect(types).toContain("approve_denied");
+  });
+
+  it("the stored `truncated` flag, or a change with no diff entry, also blocks (fail closed)", async () => {
+    const a = await storeRaw({ truncated: true });
+    expect((await approve(a.id, { contentHash: a.contentHash })).status).toBe(422);
+    const b = await storeRaw({ diff: [] });
+    const res = await approve(b.id, { contentHash: b.contentHash });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe("diff_truncated");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it("a diff over 200 KB is flagged at propose time and refused at approve", async () => {
+    const big = Array.from({ length: 30000 }, (_, i) => `line ${i} ${"x".repeat(4)}`).join("\n") + "\n"; // ~ 400 KB of diff text
+    const out = await tools.runTool("propose_changes", { files: [{ path: "docs/big.md", content: big.slice(0, 200_000) }], message: "Add a big page", rationale: "r" },
+      { agent: "qa-engineer", actor: ACTOR, requestId: "req-big", source: "chat", jobId: null, signal: AbortSignal.timeout(5000) });
+    expect(out.ok).toBe(true);
+    const parsed = JSON.parse(out.content);
+    const p = (await prp.loadProposal(out.proposal.proposalId)).p;
+    expect(p.diff[0].truncated).toBe(true); // 200 000 bytes of content + one "+" per line > the 200 KB diff cap
+    expect(parsed.truncated).toBe(true);
+    expect(p.truncated).toBe(true);
+    const view = await (await import("../../netlify/functions/proposal-get.mts")).proposalView(p);
+    expect(view.truncated).toBe(true);
+    expect((await approve(p.id, { contentHash: p.contentHash })).status).toBe(422);
+  });
+
+  it.each(["docs: x", "rules(jp): x", "Fix: typo in guide", "feat!: x"])("message %j is accepted (D24)", (message) => {
+    expect(allow.checkMessage(message)).toBe(true);
+    expect(tools.validateProposeInput({ files: [{ path: "docs/a.md", content: "a" }], message, rationale: "r" }).ok).toBe(true);
+  });
+  it.each(["Approved-by: x", " reviewed-by: x", "Agent: qa", "PROPOSAL : prp_x", "signed-off-by:x", "Co-Authored-By: a", "a\nb", "   ", ""])("message %j is refused (D24)", (message) => {
+    expect(allow.checkMessage(message)).toBe(false);
+    expect(tools.validateProposeInput({ files: [{ path: "docs/a.md", content: "a" }], message, rationale: "r" })).toEqual({ ok: false, errors: ["invalid_message"] });
+  });
+
+  it("a stored record whose message breaks the rule → 422 invalid at approve, back to pending, no commit (Q-4)", async () => {
+    const p = await storeRaw({ message: "Approved-by: someone-else" });
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe("invalid");
+    expect(await status(p.id)).toBe("pending");
+    expect(W.gh.commits()).toHaveLength(0);
+  });
+
+  it("PATCH lands but the answer comes too late to re-read within the deadline → failed, no re-read; a later re-approve finds the trailer → committed (recovered), no second PATCH", async () => {
+    W.env({ FUNCTION_TIME_LIMIT_MS: "2000" });
+    const p = await propose([{ path: "docs/guide.md", content: "late\n" }]);
+    const real = globalThis.fetch;
+    let heads = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const u = String(url);
+      if (init?.method === "PATCH" && u.includes("/git/refs/heads/main")) {
+        await real(url, { ...init, signal: undefined });
+        await new Promise((r) => setTimeout(r, 1450)); // past FUNCTION_TIME_LIMIT_MS − 500 ms − 200 ms
+        throw new TypeError("fetch failed");
+      }
+      if ((!init?.method || init.method === "GET") && u.includes("/git/ref/heads/main")) heads++;
+      return real(url, init);
+    });
+    const headsBefore = () => heads;
+    const res = await approve(p.id, { contentHash: p.contentHash });
+    expect([502, 504]).toContain(res.status); // the deadline signal fired during the PATCH → upstream_timeout
+    const afterFirst = headsBefore();
+    expect(afterFirst).toBe(1); // the HEAD read before the commit only; no post-timeout re-read
+    expect((await prp.loadProposal(p.id)).p.status).toBe("failed");
+    const sha = W.gh.state.main;
+    vi.restoreAllMocks();
+
+    // The owner retries: simulate the proposal being handed back with an expired lease (the crashed-run shape).
+    const rec = (await prp.loadProposal(p.id)).p;
+    await getStore({ name: "proposals", consistency: "strong" }).setJSON(`dev:prp/${p.id}`, { ...rec, status: "approving", approvingUntil: new Date(Date.now() - 1000).toISOString(), failure: null });
+    W.env();
+    const patchesBefore = ghPatches(W.gh).length;
+    const again = await approve(p.id, { contentHash: p.contentHash });
+    expect(again.status).toBe(200);
+    expect((await again.json()).commitSha).toBe(sha);
+    expect(W.gh.commits()).toHaveLength(1); // the one from the first attempt
+    expect(ghPatches(W.gh).length).toBe(patchesBefore); // no second PATCH
+    expect(await status(p.id)).toBe("committed");
+    const committed = (await auditTypes()).find((e) => e.type === "approve_committed" && e.data.proposalId === p.id);
+    expect(committed.data.recovered).toBe(true);
+  }, 15_000);
+
+  it("hasProposalTrailer matches only the exact server trailer line", async () => {
+    const gh = await import("../../netlify/functions/_lib/github.mts");
+    expect(gh.hasProposalTrailer("Update\n\nAgent: a\nProposal: prp_1\nApproved-by: supabase-user u", "prp_1")).toBe(true);
+    expect(gh.hasProposalTrailer("Proposal: prp_1", "prp_1")).toBe(false);
+    expect(gh.hasProposalTrailer("Update\n\nProposal: prp_12", "prp_1")).toBe(false);
+    expect(gh.hasProposalTrailer("Update\n\nX\n\nother", "prp_1")).toBe(false);
+    expect(gh.hasProposalTrailer(null, "prp_1")).toBe(false);
+  });
+});

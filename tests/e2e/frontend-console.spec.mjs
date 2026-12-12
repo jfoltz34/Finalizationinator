@@ -246,3 +246,43 @@ test("W1/W2/Indigo: wording and theme-color on the static pages", async ({ page 
   await expect(page.getByText("None of these links has been checked live yet. Official means published by the authority itself; third-party sources are marked.")).toBeVisible();
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", "Official and third-party sources and tools used by this project.");
 });
+
+test("D3: separate text blocks keep a break, tool failures read as plain sentences", async ({ page }) => {
+  await adminAal2(page);
+  const sse = (e, d) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`;
+  await page.route("**/api/agents/*/chat", (r) => r.fulfill({ status: 200, headers: { "content-type": "text/event-stream" },
+    body: sse("text", { delta: "I will propose a change." }) + sse("tool_use", { name: "propose_changes", summary: "invalid_message", ok: false })
+      + sse("tool_use", { name: "propose_changes", summary: "1 file", ok: false }) + sse("text", { delta: "Done." }) + sse("done", { stopReason: "end_turn" }) }));
+  await page.goto(`/agents/?agent=${AGENT}`);
+  await page.getByLabel(`Message to ${AGENT}`).fill("Go");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("The proposal was rejected: the commit message isn't allowed. Ask the agent to rephrase it.")).toBeVisible();
+  await expect(page.getByText("The agent's change couldn't be prepared. Try again or ask it to change less.")).toBeVisible();
+  const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find((k) => k.startsWith("chat.")))));
+  expect(stored.at(-1).content).toBe("I will propose a change.\n\nDone.");
+  await expect(page.locator(".bubble--assistant")).toHaveCount(2); // text, tool notes, text keep their order
+});
+
+test("D3: sticky bar shows a summary; the committed line is punctuated", async ({ page }) => {
+  await adminAal2(page);
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: proposal() } }));
+  await page.goto(`/agents/?proposal=${PRP}`);
+  await expect(page.locator(".actions--sticky .summary")).toHaveText("1 file, +2 \u22121");
+  await page.route(`**/api/proposals/${PRP}`, (r) => r.fulfill({ json: { proposal: proposal({ status: "committed", commitSha: "0123456789abcdef0123456789abcdef01234567", commitUrl: "https://github.com/test-owner/test-repo/commit/0123456789abcdef0123456789abcdef01234567" }) } }));
+  await page.reload();
+  await expect(page.locator("main")).toContainText("View the commit on GitHub. Netlify is redeploying the site.");
+});
+
+test("D3: header never breaks words at 200% text, and links keep 44 px targets", async ({ page }) => {
+  await adminAal2(page);
+  await page.goto("/resources/");
+  await page.addStyleTag({ content: "html{font-size:200% !important}" });
+  const brand = await page.locator(".brand").boundingBox();
+  const out = await page.getByRole("button", { name: "Sign out" }).boundingBox();
+  expect(brand.height).toBeLessThan(200);
+  expect(out.height).toBeLessThan(140); // "Sign out" on one line
+  const small = await page.locator(".res > a").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
+  expect(small).toBe(0);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over).toBeLessThanOrEqual(0);
+});

@@ -1,5 +1,5 @@
 // Headers on every page and static route, and the scan-dist misconfiguration test (ABUSE-38/39; docs/10 §5).
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 
 test.use({ serviceWorkers: "allow" }); // page errors from the PWA layer count too
 import { SB } from "./helpers.mjs";

@@ -32,12 +32,12 @@ export const TEST_ENV = Object.freeze({
 
 // These keys decide where secrets and commits could go. They are ALWAYS forced to the loopback test values,
 // even when the shell or an .env file already holds something else (e.g. a real token or CONTEXT=production).
-export const FORCED_KEYS = ["PORT", "URL", "SITE_URL", "CONTEXT", "SUPABASE_URL", "GITHUB_API_URL", "ANTHROPIC_BASE_URL", "ALLOW_TEST_APPROVE", "GITHUB_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_REPO"]; // the shell may hold real credentials; tests never use them
+export const FORCED_KEYS = Object.keys(TEST_ENV); // every test value is forced: the shell and .env files may hold real URLs, keys and tokens, and tests never use them
 
 export function applyTestEnv(target = process.env) {
   const loop = (k) => /^http:\/\/127\.0\.0\.1:\d+$/.test(target[k] ?? ""); // never keep a non-loopback value
   const OWN_MOCK_URLS = target.MOCKS_OWNED === "1" ? ["SUPABASE_URL", "VITE_SUPABASE_URL", "GITHUB_API_URL", "ANTHROPIC_BASE_URL"].filter(loop) : []; // set by tests/setup/global-mocks.mjs
-  for (const [k, v] of Object.entries(TEST_ENV)) if (!OWN_MOCK_URLS.includes(k) && (FORCED_KEYS.includes(k) || target[k] === undefined)) target[k] = v;
+  for (const [k, v] of Object.entries(TEST_ENV)) if (!OWN_MOCK_URLS.includes(k) && (FORCED_KEYS.includes(k) || target[k] === undefined || target[k] === "")) target[k] = v;
   return target;
 }
 

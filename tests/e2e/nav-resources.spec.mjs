@@ -1,5 +1,5 @@
 // Header and footer nav on every page; Resources content (docs/13 §1.1, §7).
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import { PAGES, NAV_LINKS } from "./helpers.mjs";
 
 for (const [name, path] of PAGES) {

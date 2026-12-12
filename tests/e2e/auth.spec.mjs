@@ -1,5 +1,5 @@
 // Sign-up, sign-in, sign-out, forgot/reset, Google PKCE, open redirects, enumeration (docs/13 §1.2; ABUSE-16..18).
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import { open, SB, PASSWORD, signInUi, uniqueEmail, getJson, postJson, ORIGIN } from "./helpers.mjs";
 
 test("sign up -> neutral message -> confirm (mock) -> sign in -> account shows email -> sign out", async ({ page }) => {

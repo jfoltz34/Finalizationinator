@@ -1,6 +1,6 @@
 // Browser-reachable API authorisation: /api/me, health, headers, origin checks (ABUSE-01..10, 19, 20, 39, 40).
 // Minted tokens come from the Supabase mock (tests/setup/mint.mjs). Runs against the real Functions on the runner.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import { SB, ORIGIN, mintToken, authHeaders, postHeaders, getJson, postJson, resetMocks, USER_ID, ADMIN_ID } from "./helpers.mjs";
 
 // API-level checks do not depend on the device, and every rejected token counts toward the per-IP authfail limit

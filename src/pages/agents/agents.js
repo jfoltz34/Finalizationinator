@@ -6,6 +6,7 @@ import { api, describeError, ApiError, mfaUrl } from '../../app/api.js';
 import { renderChat } from './chat.js';
 import { renderProposal, isProposalId } from './proposal.js';
 import { popIsOurs } from './dialogs.js';
+import { AGENTS } from '../home/agents-static.js';
 
 boot({ current: 'agents' });
 const root = document.getElementById('console-root');
@@ -31,12 +32,23 @@ function guard(text, extra) {
   setChildren(root, h('h1', { id: 'view-h', tabindex: '-1' }, 'Agents'), h('p', { class: 'msg msg--info', role: 'status' }, h('span', {}, text)), extra);
 }
 
+const PERSON = new Map(AGENTS.map((a) => [a.name, a.person]));
+const titleOf = (a) => (PERSON.has(a.name) ? `${PERSON.get(a.name)} (${a.name})` : a.name); // same form as the home page
+
+function personality(text) {
+  const p = h('p', { class: 'clamp', id: `pers-${Math.random().toString(36).slice(2, 8)}` }, text);
+  if (String(text).length < 120) return h('div', {}, p);
+  const more = h('button', { type: 'button', class: 'btn btn--text btn--small', 'aria-expanded': 'false', 'aria-controls': p.id }, 'More');
+  more.addEventListener('click', () => { const open = p.classList.toggle('is-open'); more.setAttribute('aria-expanded', String(open)); more.textContent = open ? 'Less' : 'More'; });
+  return h('div', {}, p, more);
+}
+
 function agentCard(a) {
   const files = a.knowledge?.files ?? [];
   const href = `/agents/?agent=${encodeURIComponent(a.name)}`;
   return h('li', { class: 'card' },
-    h('h2', {}, a.name), 
-    h('p', {}, h('span', { class: 'badge' }, modelLabel(a)), ' ', a.personality),
+    h('h2', {}, titleOf(a)),
+    h('p', {}, h('span', { class: 'badge' }, modelLabel(a))), personality(a.personality),
     h('p', { class: 'muted' }, a.description),
     h('p', {}, h('a', { class: 'btn btn--small', href, onclick: navigate(href) }, `Chat with ${a.name}`)),
     h('details', {}, h('summary', {}, `Knowledge files (${files.length}${a.knowledge ? `, ${kb(a.knowledge.totalBytes ?? 0)}` : ''}${a.knowledge?.truncated ? ', truncated' : ''})`),

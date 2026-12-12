@@ -26,6 +26,11 @@ const STATUS_TEXT = {
 };
 export const TOO_LARGE = 'This change is too large to show in full, so it can\'t be approved here. Ask the agent to split it.';
 const isTruncated = (p) => Boolean(p.truncated) || p.files.some((f) => f.diff?.truncated);
+const summary = (p) => {
+  const add = p.files.reduce((n, f) => n + (f.diff?.added ?? 0), 0);
+  const del = p.files.reduce((n, f) => n + (f.diff?.removed ?? 0), 0);
+  return `${p.files.length} file${p.files.length === 1 ? '' : 's'}, +${add} \u2212${del}`;
+};
 const local = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso ?? '') : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
 const PRP = /^prp_[0-9A-HJKMNP-TV-Z]{26}$/;
 export const isProposalId = (v) => typeof v === 'string' && PRP.test(v);
@@ -162,8 +167,9 @@ export async function renderProposal(root, id, { backHref, navigate }) {
     h('p', {}, h('a', { href: backHref, onclick: navigate(backHref) }, '← Back')),
     h('h1', { id: 'view-h', tabindex: '-1' }, p.message),
     h('p', { class: 'prop-meta' }, badge(STATUS_TEXT[p.status] ?? p.status, p.status === 'committed' ? 'ok' : p.status === 'pending' ? 'info' : 'warn'),
-      ' ', badge(p.executable ? "Executable change: runs in every visitor's browser" : 'Content change', p.executable ? 'warn' : 'info'),
+      ' ', p.executable ? badge('Executable change', 'warn') : badge('Content change', 'info'),
       p.redFlags?.length ? [' ', badge('Security review', 'bad')] : null),
+    p.executable ? h('p', { class: 'msg msg--info' }, h('span', {}, "Executable change: runs in every visitor's browser.")) : null,
     h('dl', { class: 'facts' },
       h('dt', {}, 'Agent'), h('dd', {}, p.agent),
       h('dt', {}, 'Repository'), h('dd', {}, h('code', {}, `${p.repo} (${p.branch})`)),
@@ -175,11 +181,12 @@ export async function renderProposal(root, id, { backHref, navigate }) {
     p.files.map(fileSection),
     p.status === 'pending'
       ? h('div', { class: 'actions actions--sticky' },
+        h('p', { class: 'summary' }, summary(p)),
         tooLarge ? [h('button', { type: 'button', class: 'btn', disabled: true }, 'Approve'), h('p', { class: 'msg msg--error', role: 'alert' }, h('span', {}, TOO_LARGE))]
           : allAllowed ? approveBtn : h('p', { class: 'msg msg--error' }, 'A path is not allowed, so this cannot be approved.'), rejectBtn)
       : null,
     commit ? h('p', { class: 'msg msg--ok', role: 'status' }, h('span', { class: 'msg__icon', 'aria-hidden': 'true' }, '✓'),
-      h('span', {}, 'Committed ', h('code', {}, p.commitSha.slice(0, 7)), '. ', commitHref ? h('a', { href: commitHref, rel: 'noopener noreferrer', target: '_blank' }, 'View the commit on GitHub') : null, ' Netlify is redeploying the site.')) : null,
+      h('span', {}, 'Committed ', h('code', {}, p.commitSha.slice(0, 7)), '. ', commitHref ? [h('a', { href: commitHref, rel: 'noopener noreferrer', target: '_blank' }, 'View the commit on GitHub'), '. '] : null, 'Netlify is redeploying the site.')) : null,
     p.status === 'rejected' && p.rejectReason ? h('p', {}, 'Reason: ', p.rejectReason) : null);
   focusHeading(document.getElementById('view-h'));
 }

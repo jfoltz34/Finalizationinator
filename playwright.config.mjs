@@ -1,14 +1,15 @@
 // E2E: desktop Chromium + iPhone 13 and Pixel 7 emulation (all Chromium; WebKit is not used here).
-// Mocks (Supabase 54321, Anthropic 54322, GitHub 54323) and the app (npm run start:e2e, on 8888) start as webServers.
+// Mocks (Supabase 54321, Anthropic 54322, GitHub 54323) and the app (npm run start:test, on 8888) start as webServers.
 // Run: npx playwright test --trace off   (set PW_CHROMIUM=/path/to/chromium where browsers are not installed)
 import { defineConfig, devices } from "@playwright/test";
 import { TEST_ENV, PORTS, APP_URL } from "./tests/setup/env.test.mjs";
 
 const launchOptions = { executablePath: process.env.PW_CHROMIUM || undefined };
-// `npm run start:e2e` = build with TEST_ENV (webServer.env) + scripts/dev-local.mjs on 8888 (netlify dev does not run in the sandbox).
+// `npm run start:test` = build with the forced test env (webServer.env) + scripts/dev-local.mjs on 8888 (netlify dev does not run in the sandbox).
 // A quiet port set (E2E_PORT_BASE) never reuses a server: it must be ours.
 const reuse = !process.env.CI && !process.env.E2E_PORT_BASE;
-const appCommand = process.env.PW_APP_COMMAND || "npm run start:e2e";
+// start:test forces the dummy env (mock Supabase URL, fake keys) and builds against it; .env.local is never what the pages use.
+const appCommand = process.env.PW_APP_COMMAND || "npm run start:test";
 
 export default defineConfig({
   testDir: "tests/e2e",

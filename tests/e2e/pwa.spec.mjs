@@ -1,5 +1,5 @@
 // Service worker, manifest, offline shell, and what must never be cached (ABUSE-37; docs/03 §4).
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 
 test.use({ serviceWorkers: "allow" }); // the config blocks service workers elsewhere (the first-claim reload would race the other specs)
 import { ORIGIN, PASSWORD, signInUi } from "./helpers.mjs";
@@ -29,7 +29,10 @@ test("manifest links, theme colour and apple icon are on every page", async ({ p
   for (const path of ["/", "/auth/", "/how-it-works/", "/resources/"]) {
     await page.goto(path);
     await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
-    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", /#[0-9a-f]{6}/i);
+    const themes = page.locator('meta[name="theme-color"]'); // two, media-scoped: light and dark
+    await expect(themes).toHaveCount(2);
+    await expect(page.locator('meta[name="theme-color"][media*="light"]')).toHaveAttribute("content", "#f5fbf7");
+    await expect(page.locator('meta[name="theme-color"][media*="dark"]')).toHaveAttribute("content", "#0e1513");
     await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", /apple-touch-icon/);
     await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=cover/);
   }

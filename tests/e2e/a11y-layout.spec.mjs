@@ -1,5 +1,5 @@
 // axe (WCAG 2.2 AA tags, zero serious/critical), 390 px reflow and screenshots for every page and key auth state.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import AxeBuilder from "@axe-core/playwright";
 import { mkdirSync } from "node:fs";
 import { ORIGIN, PAGES, noHorizontalScroll, signInUi, PASSWORD } from "./helpers.mjs";

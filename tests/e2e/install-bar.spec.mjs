@@ -1,6 +1,6 @@
 // Install bars (src/pwa): iOS "Add to Home Screen" card and the Chromium Install bar with "Not now" (7-day dismissal).
 // Checks: the bar never covers page content (bottom padding), and dismissals survive a reload.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import { open } from "./helpers.mjs";
 
 const fakeInstallPrompt = (page) => page.evaluate(() => {
@@ -59,4 +59,37 @@ test("Install bar: dismissal older than 7 days lets it show again", async ({ pag
   await page.waitForLoadState("networkidle");
   await fakeInstallPrompt(page);
   await expect(page.locator("#pwa-install")).toBeVisible();
+});
+
+test("iOS help card shows only on / and /auth/: never on /resources/, /how-it-works/ or /agents/", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone-13", "iOS card is for the iPhone project");
+  for (const path of ["/resources/", "/how-it-works/", "/agents/"]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("#pwa-ios-help"), path).toHaveCount(0);
+  }
+  await open(page, "/auth/?mode=signin");
+  await expect(page.locator("#pwa-ios-help")).toBeVisible();
+});
+
+test("the bar re-measures on rotation: footer stays clear in landscape too", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone-13", "iOS card is for the iPhone project");
+  await open(page, "/");
+  await expect(page.locator("#pwa-ios-help")).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(400);
+  await contentNotCovered(page, "#pwa-ios-help");
+});
+
+test("the iOS card never covers the chat Send button on /agents/ (C2 page; console specs)", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone-13" || !process.env.E2E_CONSOLE, "needs the agents page and a console sign-in (E2E_CONSOLE=1)");
+  // the card is not shown on /agents/ at all; assert that, and that Send is reachable
+  const { signInUi, verifyTotpUi, PASSWORD } = await import("./helpers.mjs");
+  const { TEST_TOTP_SECRET } = await import("../mocks/tokens.mjs");
+  await signInUi(page, "admin@test.local", PASSWORD, "&next=%2Fagents%2F%3Fagent%3Dregulatory-affairs-specialist");
+  await verifyTotpUi(page, TEST_TOTP_SECRET);
+  await expect(page.locator("#pwa-ios-help")).toHaveCount(0);
+  const send = page.getByRole("button", { name: /send/i });
+  await send.scrollIntoViewIfNeeded();
+  await expect(send).toBeVisible();
 });

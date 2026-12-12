@@ -47,20 +47,48 @@ export function renderChat(root, agent, { backHref, navigate, openProposal }) {
   }
   function showError(text) { note(text, 'error'); status.textContent = text; }
 
+  // Server tool failures arrive as a short summary; show a plain sentence and a next step (Wren D3 #4).
+  const TOOL_FAIL = {
+    invalid_message: "The proposal was rejected: the commit message isn't allowed. Ask the agent to rephrase it.",
+    path_denied: "That file can't be changed from the Console.",
+    path_not_allowed: "That file can't be changed from the Console.",
+    invalid_path: "That file path isn't allowed. Ask the agent for a different path.",
+    github_auth_failed: 'GitHub token expired or invalid; ask the owner to rotate it.',
+  };
+  const toolFailure = (d) => {
+    const code = [d?.error, d?.code, ...(Array.isArray(d?.errors) ? d.errors : []), d?.summary].find((c) => typeof c === 'string' && TOOL_FAIL[c]);
+    if (code) return TOOL_FAIL[code];
+    return d?.name === 'read_repo_file' ? "The agent couldn't read that file. Ask it to try another path."
+      : "The agent's change couldn't be prepared. Try again or ask it to change less.";
+  };
+
   async function chatTurn(text) {
     const msgs = buildMessages(history, text);
     bubble('user', text);
     controller = new AbortController();
     setBusy(true, 'Waiting for the reply...');
-    const el = bubble('assistant', '');
-    const committed = h('span', {});
-    const pending = h('span', { 'aria-hidden': 'true' });
-    el.querySelector('.bubble__text').append(committed, pending);
-    const sb = new SentenceBuffer();
     let full = '';
     let frame = 0;
-    const paint = () => { frame = 0; pending.textContent = sb.pending; };
-    const commit = (s) => { committed.append(document.createTextNode(s)); }; // announced: per sentence
+    let seg = null; // the current assistant text block: {committed, pending, sb}
+    let newBlock = false; // a tool or proposal came in between: the next text starts a new block
+    const paint = () => { frame = 0; if (seg) seg.pending.textContent = seg.sb.pending; };
+    const ensureSeg = () => {
+      if (seg) return seg;
+      const el = bubble('assistant', '');
+      const committed = h('span', {});
+      const pending = h('span', { 'aria-hidden': 'true' });
+      el.querySelector('.bubble__text').append(committed, pending);
+      seg = { committed, pending, sb: new SentenceBuffer() };
+      return seg;
+    };
+    const commit = (sg, t) => { sg.committed.append(document.createTextNode(t)); }; // announced: per sentence
+    const closeSeg = () => { // finish the open block so notes and later text keep their order
+      if (!seg) return;
+      for (const t of seg.sb.flush()) commit(seg, t);
+      seg.pending.textContent = '';
+      seg = null;
+      newBlock = true;
+    };
     let result = { aborted: false, terminal: false };
     let proposalNote = null;
     let failure = null;
@@ -69,21 +97,28 @@ export function renderChat(root, agent, { backHref, navigate, openProposal }) {
       setBusy(true, 'The agent is replying...');
       result = await readSse(res.body, {
         text: (d) => {
-          if (typeof d?.delta !== 'string') return;
-          full += d.delta;
-          for (const s of sb.push(d.delta)) commit(s);
+          if (typeof d?.delta !== 'string' || !d.delta) return;
+          const sg = ensureSeg();
+          let delta = d.delta;
+          if (newBlock && full && !/\s$/.test(full)) delta = `\n\n${delta}`; // a space between separate blocks
+          newBlock = false;
+          full += delta;
+          for (const t of sg.sb.push(delta)) commit(sg, t);
           if (!frame) frame = requestAnimationFrame(paint);
         },
-        tool_use: (d) => note(`${d?.ok === false ? 'Could not use' : 'Used'} ${String(d?.name ?? 'tool')}: ${String(d?.summary ?? '')}`),
-        proposal: (d) => { if (typeof d?.proposalId === 'string') { proposalNote = d; proposalCard(d.proposalId, `${String(d.message ?? '')} (${Number(d.files) || 0} file${d.files === 1 ? '' : 's'})`); } },
+        tool_use: (d) => {
+          closeSeg();
+          if (d?.ok === false) note(toolFailure(d), 'error');
+          else note(`Used ${String(d?.name ?? 'tool')}: ${String(d?.summary ?? '')}`);
+        },
+        proposal: (d) => { if (typeof d?.proposalId === 'string') { closeSeg(); proposalNote = d; proposalCard(d.proposalId, `${String(d.message ?? '')} (${Number(d.files) || 0} file${d.files === 1 ? '' : 's'})`); } },
         error: (d) => { failure = new ApiError(0, String(d?.error ?? 'error'), d?.requestId ?? null); },
       }, controller.signal);
     } catch (err) {
       failure = err;
     }
     if (frame) cancelAnimationFrame(frame);
-    for (const s of sb.flush()) commit(s);
-    pending.textContent = '';
+    closeSeg();
     // A stream that ends with no `done` or `error` was cut off by the platform: show it as upstream_timeout.
     if (!failure && !result.aborted && !result.terminal) failure = new ApiError(504, 'upstream_timeout');
     if (failure) {
@@ -103,7 +138,7 @@ export function renderChat(root, agent, { backHref, navigate, openProposal }) {
   function jobEvents(events) {
     for (const e of events) {
       if (e.type === 'text') bubble('assistant', String(e.text ?? ''));
-      else if (e.type === 'tool_use') note(`${e.ok === false ? 'Could not use' : 'Used'} ${String(e.tool ?? 'tool')}: ${String(e.text ?? '')}`);
+      else if (e.type === 'tool_use') { if (e.ok === false) note(toolFailure({ name: e.tool, summary: e.text, error: e.error }), 'error'); else note(`Used ${String(e.tool ?? 'tool')}: ${String(e.text ?? '')}`); }
       else if (e.type === 'proposal' && typeof e.proposalId === 'string') proposalCard(e.proposalId, String(e.text ?? 'Proposal'));
       else if (e.type === 'error') note(`The task stopped: ${String(e.text ?? 'error')}`, 'error');
     }

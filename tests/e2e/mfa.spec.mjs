@@ -1,5 +1,5 @@
 // TOTP enrol and verify; aal2 for the admin; what the API says before and after (docs/13 §1.2, §4.2).
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.mjs";
 import { open, SB, ORIGIN, PASSWORD, signInUi, verifyTotpUi, browserToken, authHeaders, totp, resetMocks } from "./helpers.mjs";
 import { TEST_TOTP_SECRET } from "../mocks/tokens.mjs";
 
