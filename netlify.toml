@@ -10,6 +10,9 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # The Supabase URL and PUBLISHABLE key are public by design and are inlined into the browser bundle.
+  # Exempt exactly these names from Netlify's secret scan (names only, no values) [verify on docs.netlify.com].
+  SECRETS_SCAN_OMIT_KEYS = "VITE_SUPABASE_URL,VITE_SUPABASE_PUBLISHABLE_KEY,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY"
 
 [functions]
   directory = "netlify/functions"

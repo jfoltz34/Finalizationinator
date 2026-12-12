@@ -9,7 +9,7 @@
 // Test control (test-only, never in production): /__health, /__test/mint, /__test/state, /__test/reset,
 //        /__test/set-role, /__test/confirm, /__test/jwks-mode, /__test/force
 import crypto from "node:crypto";
-import { createKeys, mintToken, buildClaims, signJwt, verifyJwt, totp, base32Encode, TEST_USERS, TEST_PASSWORD, TEST_TOTP_SECRET } from "./tokens.mjs";
+import { createKeys, mintToken, decodeJwt, buildClaims, signJwt, verifyJwt, totp, base32Encode, TEST_USERS, TEST_PASSWORD, TEST_TOTP_SECRET } from "./tokens.mjs";
 import { readBody, sendJson, listen, isMain } from "./http-util.mjs";
 
 export const SUPABASE_MOCK_PORT = 54321;
@@ -91,7 +91,7 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     // ---- test control ----
     if (p === "/__health") return sendJson(res, 200, { ok: true, mock: "supabase", issuer });
     if (p === "/__test/mint" && req.method === "POST") {
-      try { return sendJson(res, 200, { token: mintToken({ keys, issuer, ...json }), issuer }); }
+      try { return sendJson(res, 200, { token: mint(json ?? {}), issuer }); }
       catch (e) { return sendJson(res, 400, { error: String(e.message) }); }
     }
     if (p === "/__test/state") return sendJson(res, 200, { issuer, kid: keys.kid, jwksMode: state.jwksMode, profiles: [...state.profiles.values()], users: [...state.users.values()].map(({ password, ...u }) => u), factors: [...state.factors.values()].map(({ secret, ...f }) => f), requests: state.requests });
@@ -118,7 +118,7 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     }
     if (!p.startsWith("/auth/v1/") && !p.startsWith("/rest/v1/")) return sendJson(res, 404, { message: "Not Found" });
     if (invalid) return authError(res, 400, "bad_json", "Could not parse request body as JSON");
-    if (!req.headers.apikey && !req.headers.authorization) return authError(res, 401, "no_authorization", "No API key found in request");
+    if (p !== "/auth/v1/authorize" && !req.headers.apikey && !req.headers.authorization) return authError(res, 401, "no_authorization", "No API key found in request");
 
     if (p === "/auth/v1/signup" && req.method === "POST") {
       const email = String(json?.email ?? "").toLowerCase();
@@ -268,12 +268,22 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     return sendJson(res, 404, { message: "Not Found" });
   };
 
+  // Mint a token and register its session so /auth/v1/user (the getUser fallback) accepts it.
+  function mint(opts = {}) {
+    const token = mintToken({ keys, issuer, ...opts });
+    try {
+      const { claims } = decodeJwt(token);
+      if (opts.kind !== "tampered" && claims.session_id && !state.sessions.has(claims.session_id)) state.sessions.set(claims.session_id, { userId: claims.sub, aal: claims.aal });
+    } catch { /* unsigned tokens carry no session */ }
+    return token;
+  }
+
   const srv = await listen(handler, port);
   issuer = `${srv.url}/auth/v1`;
   return {
     url: srv.url, port: srv.port, issuer, keys, publishableKey, state, reset, close: srv.close,
     /** In-process token minting. kind: valid|expired|wrong-iss|wrong-aud|none|hs256|tampered|unknown-kid */
-    mint: (opts = {}) => mintToken({ keys, issuer, ...opts }),
+    mint: (opts = {}) => mint(opts),
   };
 }
 

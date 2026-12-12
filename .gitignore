@@ -1,5 +1,12 @@
 node_modules/
 dist/
+# Generated at build by scripts/build-agents.mjs (contains agent prompts; never committed)
+netlify/functions/_generated/
+.netlify/
+# Test output
+test-results/
+playwright-report/
+tests/artifacts/
 # Local env files hold per-machine values; only .env.example is committed.
 .env
 .env.*

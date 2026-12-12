@@ -15,7 +15,7 @@ Decisions made by the project lead. Agents build against these; changing one nee
 
 **Consequences** (plan features change often: `netlify-engineer` confirms each **[verify]** item on Netlify's pricing and docs pages before relying on it)
 - **Long agent jobs:** design for the case where **background functions are not available on Free** **[verify]**. The default runner is the **step loop**: the browser calls `POST /api/jobs/:id/step` repeatedly; each call runs one bounded agent step (one Claude call + its tool calls) inside the synchronous time limit and saves state to Blobs ([08](08-long-running-agent-jobs.md)). If background functions turn out to be available on Free, they can be switched on later behind the same job API.
-- ~~**Password gate:** Netlify's site-wide password protection is a paid feature, so **the app's own gate is the only gate** ([07 §1](07-agent-console-security.md)).~~ **Superseded by [ADR-004](#adr-004-sign-in-with-supabase-auth-replacing-the-shared-password-gate-2026-12-12) (2026-12-12):** the shared password gate is retired. Sign-in is Supabase Auth; the Functions' own per-request checks are still the only gate (Netlify's paid password protection stays unused).
+- ~~**Password gate:** Netlify's site-wide password protection is a paid feature, so **the app's own gate is the only gate** ([07 §1](07-agent-console-security.md)).~~ **Superseded by ADR-004 below (2026-12-12):** the shared password gate is retired. Sign-in is Supabase Auth; the Functions' own per-request checks are still the only gate (Netlify's paid password protection stays unused).
 - **Rate limiting:** don't depend on Netlify's declarative rate-limit rules **[verify Free availability]**; the Blobs counters are the primary limiter.
 - **Environment variables:** per-deploy-context values and the "contains secret values" flag may be paid-only **[verify]**. Keep secrets in Functions scope, keep secret scanning on, and **don't give Deploy Previews a GitHub token at all** (if per-context values aren't available, the approve function refuses to run unless `CONTEXT === "production"`).
 - **Usage caps:** Free has monthly limits (function invocations/compute, bandwidth, build minutes) and the site can be paused when they are exceeded. Cache API responses in Blobs, poll jobs with backoff, and keep agent steps short.
@@ -30,3 +30,107 @@ Decisions made by the project lead. Agents build against these; changing one nee
 - Commits are authenticated as the token owner. Agent identity goes in the commit message trailers (`Agent:`, `Proposal:`).
 - Someone must rotate the token before it expires. The app shows a clear "GitHub token expired" message on 401, and `qa-engineer`'s release checklist includes the expiry date.
 - A GitHub App remains the upgrade path if the token's tie to a person or its manual rotation becomes a problem.
+
+## ADR-004: Sign in with Supabase Auth, replacing the shared password gate (2026-12-12)
+**Status:** Accepted (lead's request for named users and Google sign-in; build plan 2026-12-12). Supersedes the "Password gate" bullet of ADR-002 and docs/07 §1 as first written.
+
+**Context:** The first design gated the console with one shared password (`APP_PASSWORD_HASH`, a signed `SESSION_SECRET` cookie, `/api/auth/login|logout`). It has no named users, no audit of *who* approved, no MFA and no way to remove one person's access. The lead wants named accounts with email and Google sign-in. We still want no server that we run or patch: today the managed services are Netlify, GitHub and Anthropic.
+
+| Option | For | Against |
+|---|---|---|
+| A. Keep the shared password gate | Already designed; no new vendor | No identities, no MFA, one leaked password opens the console; can't revoke one person |
+| B. Netlify Identity | Same vendor | Deprecated ([07 §1](07-agent-console-security.md)); don't build on it |
+| C. **Supabase Auth** (managed Auth + Postgres used only for `profiles`) | Email + password, email confirmation, reset, Google OAuth with PKCE, TOTP MFA, JWKS-verifiable JWTs; Free tier; no server of ours | A new external dependency; tokens live in the browser (localStorage); owner must configure a dashboard |
+| D. Another hosted IdP (Auth0, Clerk, …) | Similar features | Third-party script or SDK in the page; pricing; nothing the team already knows |
+| E. Our own auth server | Full control | Breaks "no servers we run"; we'd own password storage |
+
+**Decision:** Option C.
+- Managed services are Netlify, **Supabase**, GitHub and Anthropic. We run no servers; the Functions stay stateless and Supabase holds only `auth.*` and `public.profiles`.
+- Browser: `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })`. Flows: `signUp` (email confirmation, `emailRedirectTo` = `<origin>/auth/?mode=callback`), `signInWithPassword`, `signOut`, `resetPasswordForEmail` (redirect `<origin>/auth/?mode=reset`) → `updateUser({ password })`, `signInWithOAuth({ provider: "google", options: { redirectTo: "<origin>/auth/?mode=callback" } })` → `exchangeCodeForSession`. Error messages are generic (no account enumeration).
+- Browser → Functions: `Authorization: Bearer <access_token>` on every `/api/*` call except `GET /api/health`. **No auth cookies.** POSTs also need `Content-Type: application/json` and `Origin` equal to the site origin.
+- Retired: `APP_PASSWORD_HASH`, `SESSION_SECRET`, the session cookie, `/api/auth/login`, `/api/auth/logout`, `requireSession()`. They are not built.
+- Endpoint shapes and the auth helper interface: [13-app-contract.md](13-app-contract.md). Flows and owner setup: `docs/11-supabase-auth.md`.
+
+**Consequences**
+- Easier: named users; the audit log and the commit trailer record a user id (`Approved-by: supabase-user <uuid>`); MFA becomes possible (ADR-005); one person can be removed in the Supabase dashboard; CSRF risk drops because the token is not sent automatically (the Origin check stays as defence in depth).
+- Harder: access tokens sit in `localStorage`, so an XSS bug would leak them. Mitigations are mandatory: strict CSP (`script-src 'self'`, no third-party scripts), no `innerHTML` with untrusted data, and `connect-src 'self' <Supabase origin>` only ([07](07-agent-console-security.md)).
+- CSP and the service worker change: `connect-src` adds exactly the Supabase project origin (generated at build from `VITE_SUPABASE_URL`, L-8); Google sign-in is a top-level navigation; the service worker never caches or intercepts `/api/**`, Supabase requests, or any request with an `Authorization` header.
+- If Supabase is down, sign-in and the console are down; the static public pages still load.
+- The owner must configure the Supabase dashboard (Site URL, exact redirect URLs, Google provider, email confirmation, custom SMTP, asymmetric JWT signing keys, MFA TOTP) and apply the migration. The team documents this and does not perform it (D10).
+- Deploy Previews cannot sign in, because their URLs are not in the redirect allow-list (D6).
+- `CLAUDE.md` ("No other servers") and the skills that describe the password gate (`auth-sessions` and others) must be updated to say "no servers we run; managed: Netlify, Supabase, GitHub, Anthropic".
+- Supabase Free-plan limits (project pausing after inactivity, low built-in email rate, which features are paid) are **[verify]** on supabase.com/pricing before launch (D2).
+- Review this ADR one month after the first real sign-in.
+
+## ADR-005: Roles in profiles with RLS; super_admin-only console with MFA, checked per request (2026-12-12)
+**Status:** Accepted (build plan 2026-12-12; D4 decided: MFA enforced from day one).
+
+**Context:** Signing in (ADR-004) must not be enough to spend Claude credit or change production. Only a few named people may use the Agent Console, and an Approve commits straight to `main` (ADR-001). Where the role lives decides how fast a demotion takes effect and who can grant it.
+
+| Option for the role | For | Against |
+|---|---|---|
+| A. Custom claim via an Access Token Hook | No extra read per request | Stale until the token expires (up to 1 h); hook config to maintain; a claim is only as safe as the hook |
+| B. `app_metadata.role` | Built in | Setting it needs the admin API (secret key), which ADR-006 forbids; also stale in the token |
+| C. `user_metadata.role` | — | **The user can write it.** Never use it for authorization |
+| D. **`public.profiles.role`, read live** through PostgREST with the user's own JWT | Demotion is immediate; RLS limits the read to the caller's own row; no secret key | One extra round trip per request |
+
+**Decision:** Option D, plus per-request checks and MFA.
+- Roles are `user` (default) and `super_admin`. Migration `supabase/migrations/20261212000000_profiles.sql` (written, **not applied** by the team): `public.profiles(id uuid primary key references auth.users on delete cascade, role text not null default 'user' check (role in ('user','super_admin')), created_at timestamptz not null default now())`; RLS on; one `SELECT` policy to `authenticated` using `(select auth.uid()) = id`; `revoke insert, update, delete on public.profiles from anon, authenticated`; an `after insert on auth.users` trigger calls a `security definer set search_path = ''` function that inserts `(new.id)` only and ignores all metadata.
+- `super_admin` is granted **only** by the owner in the Supabase SQL editor (`update public.profiles set role = 'super_admin' where id = '<uuid>'`) and written in the assignment log in `docs/11-supabase-auth.md` (uuid, date, by whom; no email). The app has no "promote" endpoint.
+- **Every** Function except `GET /api/health` calls `requireUser(req)` and then `requireRole(...)` on every request ([13 §5](13-app-contract.md)). The role is never taken from JWT claims or metadata. `401` = missing or bad token; `403` = wrong role or AAL.
+- Console endpoints (`/api/agents*`, `/api/jobs*`, `/api/proposals*`, `/api/audit`) need `super_admin` **and** `aal2` (TOTP verified in this session). `/api/me` needs any signed-in user.
+- Break-glass: env `REQUIRE_AAL2` defaults to `true`. Only the owner may set it to `false` (for example, while re-enrolling a lost authenticator). While it is `false`, a `super_admin` at `aal1` can use the console, and every such request writes a `console.break_glass` audit event. **Approve ignores the break-glass and always requires `aal2`.**
+- Approve re-checks at click time: token (JWKS or getUser, **plus** a getUser call in every mode), a fresh role read, `aal2`, then the context gate, `contentHash`, the allow-list and the base commit ([06 §5](06-agent-console.md), [13 §4.9](13-app-contract.md)).
+- Blobs records store the actor as `{ userId, role }` (the JWT `sub`). The commit trailer is `Approved-by: supabase-user <uuid>`. Rate limits are per user id, and per IP only for unauthenticated failures.
+- Page guards in the UI (`/agents/` showing "This page is for super_admin", the MFA redirect) are UX only.
+
+**Consequences**
+- Easier: demoting or deleting a user takes effect on their next request; a stolen password alone can't use the console (TOTP needed); every approval names a person.
+- Harder: one PostgREST read (plus JWKS or getUser) per request adds latency, which counts against the step time budget (ADR-002). JWKS is cached in memory (≤ 10 min, the Supabase edge cache time); the role is never cached.
+- The first `super_admin` cannot use the console until the owner promotes them and they enrol TOTP (D7). Losing the authenticator needs the owner (unenrol the factor in the dashboard, or the audited break-glass).
+- If the migration is not applied, the profile read fails and every console request returns 403 (fail closed); `/api/me` reports role `user`.
+- Fitness functions: auth tests prove that a demoted admin gets 403, an `aal1` admin gets 403 on console routes and on Approve even with `REQUIRE_AAL2=false`, `user_metadata.role = "super_admin"` is ignored, and every function file (except health) calls `requireUser` before any other work (grep test).
+- Review one month after the first super_admin is promoted.
+
+## ADR-006: Supabase publishable key only; no secret key, service_role key or JWT secret anywhere (2026-12-12)
+**Status:** Accepted (build plan 2026-12-12; D1 decided: verification mode `auto`).
+
+**Context:** Supabase issues a public *publishable* key (safe in a browser; all access is limited by RLS) and *secret* / legacy `service_role` keys and a JWT secret that bypass RLS or can mint tokens. A leaked secret key would give full control of the auth database; the Functions don't need that power if they act as the user.
+
+**Decision:**
+- The only Supabase values the app uses are the project URL and the **publishable** key, as env var NAMES: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (browser, build scope) and `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (Functions scope). The project URL (`https://hifazyjrnbhkchlrzyqq.supabase.co`) is not secret.
+- The secret key, the `service_role` key and the JWT secret are **never** used, stored, configured or accepted as an option in code. The publishable key's *value* is not committed to the repo (it is set in Netlify env vars), even though it is public by design.
+- Functions call Supabase as the user: `apikey: <publishable key>` plus `Authorization: Bearer <user access token>`, so RLS applies.
+- Token verification, env `SUPABASE_JWT_VERIFY` = `auto` (default) | `jwks` | `getuser`:
+  - `jwks`: verify locally against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`; algorithms ES256 and RS256 only; `iss` = `${SUPABASE_URL}/auth/v1`; `aud` = `authenticated`; `exp` checked.
+  - `getuser`: `GET ${SUPABASE_URL}/auth/v1/user` with the publishable key and the token; 200 means valid.
+  - `auto`: `jwks` when the JWKS returns at least one ES256/RS256 key and the token's header `alg` is one of them; otherwise `getuser`. (The JWKS endpoint returns no keys when the project still uses a shared-secret HS256 key.)
+  - Approve always calls getUser as well, whatever the mode.
+- Recommendation to the owner: turn on asymmetric JWT signing keys in the dashboard, so `auto` verifies locally.
+
+Source: Supabase "JSON Web Token (JWT)" guide, https://supabase.com/docs/guides/auth/jwts (JWKS path, "does not return any keys if you are not using asymmetric JWT signing keys", 10-minute edge cache, `GET /auth/v1/user` with `apikey` + Bearer for HS256 projects), read 2026-12-12 through the Supabase docs search.
+
+**Consequences**
+- Easier: nothing in Netlify can bypass RLS; a leak of every env var still can't read other users' profiles or mint tokens.
+- Harder: the app cannot administer users (no listing, deleting or promoting from the app). That is intended: promotion is the owner's SQL-editor step (ADR-005).
+- With an HS256 project, every request costs a getUser round trip to the Supabase region (slower steps); turning on asymmetric keys fixes it.
+- Netlify secret scanning may flag the publishable key inlined into the browser bundle on purpose; how to mark it as expected is **[verify]** (`netlify-engineer`, docs/04).
+- Fitness functions: a repo and `dist/` scan for `sb_secret_`, `service_role` and JWT-shaped strings fails the build; a code grep finds no `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_JWT_SECRET`.
+- Needing a secret key later (for example, an admin screen) requires a new ADR and a security review.
+
+## Lead decisions: defaults until the lead decides (2026-12-12)
+These are the build's working defaults from the plan. D1 and D4 are decided. The rest are **Default until the lead decides**; changing one needs only the change named, unless it says "new ADR".
+
+| # | Topic | Default | To change |
+|---|---|---|---|
+| D1 | JWT verification | **Decided:** `SUPABASE_JWT_VERIFY=auto`; Approve always calls getUser too. Owner turns on asymmetric signing keys (ADR-006) | env var |
+| D2 | Supabase plan | Default until the lead decides: Free **[verify: pausing after inactivity, built-in email rate, which protections are paid]**. Set up custom SMTP before real users | dashboard |
+| D3 | Who may register | Default until the lead decides: open self-signup with email confirmation; role `user` sees only the public pages and nothing of the console | turn off signups in the dashboard (no code change) |
+| D4 | MFA | **Decided:** enforced from day one; `REQUIRE_AAL2=true`; `false` only as an audited break-glass that never unlocks Approve (ADR-005) | new ADR |
+| D5 | CAPTCHA | Default until the lead decides: off at launch (Supabase rate limits + email confirmation) | Turnstile needs a CSP change and a security review |
+| D6 | Deploy Previews | Default until the lead decides: not in the Supabase redirect allow-list; sign-in works on production and localhost only; Approve refuses outside production | dashboard + security review |
+| D7 | First super_admin | Default until the lead decides: the lead's account, promoted by the owner in the SQL editor after first sign-in, then TOTP enrolment; logged in the docs/11 assignment log (uuid only) | — |
+| D8 | Page HTML on the Console allow-list | Default until the lead decides: root page entry points (`index.html`, `agents/`, `auth/`, `guide/`, `how-it-works/`, `resources/`) stay **off** the allow-list; `src/**`, `public/**`, `docs/**`, `data/rules/**`, `tests/**` stay allowed ([07 §4](07-agent-console-security.md)) | security review |
+| D9 | `GITHUB_REPO` | Default until the lead decides: `jfoltz34/Finalizationinator` in production; tests use only the GitHub mock | env var |
+| D10 | Migration and dashboard setup | Default until the lead decides: performed by the owner from the README and `/guide/`, not by the team; until then sign-in fails cleanly | — |
+| D11 | Claude spend | Default until the lead decides: set a monthly spend limit in the Claude Console before adding `ANTHROPIC_API_KEY`; agent prompts carry up to ~200 KB of knowledge each (prompt-cached after the first call) | — |
