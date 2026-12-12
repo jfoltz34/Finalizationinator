@@ -1,7 +1,7 @@
 // Run: npm run test:scripts. Dummies are built at runtime and are obviously fake.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validatePublicValues, scan } from './scan-dist.mjs';
+import { validatePublicValues, scan, MOCK_IMPORT } from './scan-dist.mjs';
 import { supabaseOrigin, buildHeadersFile, buildCsp, forbiddenEnvNames } from './write-headers.mjs';
 
 const fakeSecretKey = ['sb', 'secret', 'DUMMYDUMMYDUMMY'].join('_');
@@ -44,4 +44,10 @@ test('headers and forbidden env', () => {
   assert.match(f, /require-trusted-types-for 'script'/);
   assert.ok(!/preload/.test(f));
   assert.deepEqual(forbiddenEnvNames({ SESSION_SECRET: 'x', OK: 'y' }), ['SESSION_SECRET']);
+});
+
+test('mock import rule: imports fail, path strings do not', () => {
+  assert.ok(MOCK_IMPORT.test("import { x } from '../../tests/mocks/tokens.mjs'"));
+  assert.ok(MOCK_IMPORT.test('const m = await import("../tests/mocks/a.mjs")'));
+  assert.ok(!MOCK_IMPORT.test('"tests/auth/**", "tests/mocks/**",'));
 });

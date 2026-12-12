@@ -20,6 +20,8 @@ const JWT_SHAPE = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./;
 const SECRET_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|HASH|_KEY)$/i;
 const PUBLIC_NAMES = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY']);
 const MIN_VALUE_LEN = 12;
+// Only an actual import of the mocks is a problem; a path string (e.g. an allow-list entry) is not.
+export const MOCK_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`][^"'`\n]*tests\/mocks/;
 // Guard code that *rejects* secret keys is legitimate: supabase-js classifies keys with
 // startsWith("sb_secret_"), and our client refuses a key matching /^sb_secret_/ or /service_role/.
 // Only these exact guard shapes are removed before scanning; a key literal (sb_secret_<chars>) still fails.
@@ -90,7 +92,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!existsSync(d)) continue;
     for (const p of walk(d)) {
       if (/node_modules|_generated/.test(p) || !/\.(m?[jt]s|mts)$/.test(p)) continue;
-      if (/tests\/mocks/.test(readFileSync(p, 'utf8'))) problems.push(`${relative(root, p)}: references tests/mocks`);
+      if (MOCK_IMPORT.test(readFileSync(p, 'utf8'))) problems.push(`${relative(root, p)}: imports tests/mocks`);
     }
   }
   if (problems.length) {

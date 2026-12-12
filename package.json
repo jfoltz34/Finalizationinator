@@ -18,7 +18,8 @@
     "test:mocks": "node --test tests/mocks/smoke.mjs",
     "start:e2e": "npm run build && node scripts/dev-local.mjs",
     "scan:dist": "node scripts/scan-dist.mjs",
-    "test:scripts": "node --test scripts/scan-dist.test.mjs"
+    "test:scripts": "node --test scripts/scan-dist.test.mjs",
+    "start:test": "node scripts/start-test.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.13",
