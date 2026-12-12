@@ -8,6 +8,7 @@ import {
   makeJwks,
   verifyWithJwks,
   verifyWithGetUser,
+  verifyAuto,
   hasRecentTotp,
   AuthError,
 } from './verify.mjs';
@@ -120,13 +121,39 @@ test('sub that is not a UUID → 401', async () => {
   await rejects(verifyWithJwks(bearer(await sign(es, { sub: 'admin' })), opts()), 'bad_sub');
 });
 
-test('HS256 token (shared secret) is refused before any network call', async () => {
-  const hits = jwksHits;
+function hs256(claims) {
   const h = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const p = Buffer.from(JSON.stringify({ sub: USER, role: 'authenticated', aud: 'authenticated', iss: `${url}/auth/v1`, exp: NOW + 600 })).toString('base64url');
-  const s = createHmac('sha256', 'c2VjcmV0').update(`${h}.${p}`).digest('base64url');
-  await rejects(verifyWithJwks(bearer(`${h}.${p}.${s}`), opts()), 'alg_not_allowed');
+  const p = Buffer.from(JSON.stringify({ sub: USER, role: 'authenticated', aud: 'authenticated', iss: `${url}/auth/v1`, exp: NOW + 600, ...claims })).toString('base64url');
+  const s = createHmac('sha256', 'not-the-real-secret').update(`${h}.${p}`).digest('base64url');
+  return `${h}.${p}.${s}`;
+}
+
+test('jwks mode: HS256 token is refused before any network call', async () => {
+  const hits = jwksHits;
+  await rejects(verifyWithJwks(bearer(hs256()), opts()), 'alg_not_allowed');
   assert.equal(jwksHits, hits);
+});
+
+test('auto mode: HS256 token goes to getUser (legacy-secret project), never verified locally', async () => {
+  const sid = randomUUID();
+  liveSessions.add(sid);
+  const u = await verifyAuto(bearer(hs256({ session_id: sid })), { supabaseUrl: url, jwks, publishableKey: PUBLISHABLE });
+  assert.equal(u.userId, USER);
+  liveSessions.delete(sid);
+  await rejects(verifyAuto(bearer(hs256({ session_id: sid })), { supabaseUrl: url, jwks, publishableKey: PUBLISHABLE }), 'getuser_403');
+});
+
+test('auto mode: ES256 token is verified locally without calling getUser', async () => {
+  const u = await verifyAuto(bearer(await sign(es)), {
+    supabaseUrl: url, jwks, publishableKey: PUBLISHABLE,
+    fetchImpl: () => { throw new Error('getUser must not be called'); },
+  });
+  assert.equal(u.userId, USER);
+});
+
+test('expiry within the 30 s skew is accepted, beyond it refused', async () => {
+  assert.equal((await verifyWithJwks(bearer(await sign(es, { exp: NOW - 20 })), opts())).userId, USER);
+  await rejects(verifyWithJwks(bearer(await sign(es, { exp: NOW - 40 })), opts()), 'ERR_JWT_EXPIRED');
 });
 
 test('alg none → 401', async () => {
@@ -159,7 +186,7 @@ test('missing or malformed Authorization header → 401 with no network', async 
   assert.throws(() => preflight('Basic abc'), AuthError);
   assert.throws(() => preflight('Bearer a.b'), AuthError);
   assert.throws(() => preflight(`Bearer ${PUBLISHABLE}`), AuthError); // publishable key as bearer
-  assert.throws(() => preflight(`Bearer ${'a'.repeat(5000)}.b.c`), AuthError);
+  assert.throws(() => preflight(`Bearer ${'a'.repeat(9000)}.b.c`), AuthError); // > 8 KB
 });
 
 test('getUser mode: live session → ok; signed-out session → 403 session_not_found → 401', async () => {

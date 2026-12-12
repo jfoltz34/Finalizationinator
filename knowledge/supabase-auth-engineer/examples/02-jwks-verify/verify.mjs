@@ -2,7 +2,10 @@
 // small enough to read in one go. The real code is netlify/functions/_lib/auth.mts (B2).
 import { createRemoteJWKSet, jwtVerify, decodeProtectedHeader, decodeJwt, errors } from 'jose';
 
-export const ALLOWED_ALGS = ['ES256', 'RS256'];
+export const ALLOWED_ALGS = ['ES256', 'RS256']; // verified locally against the JWKS
+// HS256 passes the shape check only so that `auto` can send it to getUser (docs/07 SEC-AUTH-01).
+// We never verify HS256 ourselves: we never hold the JWT secret (ADR-006).
+const PREFLIGHT_ALGS = [...ALLOWED_ALGS, 'HS256'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -13,12 +16,12 @@ export class AuthError extends Error {
   }
 }
 
-/** Shape checks that need no network: 3 base64url parts, ≤ 4096 chars, allowed alg, typ JWT or absent. */
+/** Shape checks that need no network: 3 base64url parts, ≤ 8 KB, alg ES256/RS256/HS256, typ JWT or absent. */
 export function preflight(authorization) {
   const m = /^Bearer ([^\s]+)$/.exec(authorization ?? '');
   if (!m) throw new AuthError('missing_bearer');
   const token = m[1];
-  if (token.length > 4096) throw new AuthError('too_long');
+  if (token.length > 8192) throw new AuthError('too_long');
   const parts = token.split('.');
   if (parts.length !== 3 || !parts.every((p) => B64URL.test(p))) throw new AuthError('malformed');
   let header;
@@ -27,7 +30,7 @@ export function preflight(authorization) {
   } catch {
     throw new AuthError('bad_header');
   }
-  if (!ALLOWED_ALGS.includes(header.alg)) throw new AuthError('alg_not_allowed');
+  if (!PREFLIGHT_ALGS.includes(header.alg)) throw new AuthError('alg_not_allowed');
   if (header.typ !== undefined && header.typ !== 'JWT') throw new AuthError('bad_typ');
   return { token, header };
 }
@@ -50,13 +53,14 @@ function claimsToUser(payload) {
 
 /** JWKS mode. jose ignores jku/jwk/x5u/x5c headers when given a key set, and skips oct keys for ES/RS algs. */
 export async function verifyWithJwks(authorization, { supabaseUrl, jwks, now }) {
-  const { token } = preflight(authorization);
+  const { token, header } = preflight(authorization);
+  if (!ALLOWED_ALGS.includes(header.alg)) throw new AuthError('alg_not_allowed'); // HS256 in jwks mode
   try {
     const { payload } = await jwtVerify(token, jwks, {
       algorithms: ALLOWED_ALGS,
       issuer: `${supabaseUrl}/auth/v1`,
       audience: 'authenticated',
-      clockTolerance: 5,
+      clockTolerance: 30, // docs/13 §5, docs/07 SEC-AUTH-02
       currentDate: now,
     });
     return claimsToUser(payload);
@@ -86,6 +90,17 @@ export async function verifyWithGetUser(authorization, { supabaseUrl, publishabl
   const payload = decodeJwt(token); // the server has just vouched for this token
   if (body.id !== payload.sub) throw new AuthError('sub_mismatch');
   return claimsToUser(payload);
+}
+
+/**
+ * auto mode (D1): ES256/RS256 tokens are checked locally; anything else that passed the shape
+ * check (HS256 from a project still on the legacy secret) is checked by the Auth server.
+ * The real helper also falls back to getUser when the JWKS holds no ES256/RS256 key.
+ */
+export async function verifyAuto(authorization, { supabaseUrl, jwks, publishableKey, fetchImpl }) {
+  const { header } = preflight(authorization);
+  if (ALLOWED_ALGS.includes(header.alg)) return verifyWithJwks(authorization, { supabaseUrl, jwks });
+  return verifyWithGetUser(authorization, { supabaseUrl, publishableKey, fetchImpl });
 }
 
 /**

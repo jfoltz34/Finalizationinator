@@ -8,7 +8,7 @@ Binding decisions behind it: [ADR-001](decisions.md) (Approve = one fast-forward
 
 **Version 2 (2026-12-12).** Changes from version 1, all to match docs/07 and the lead's decisions:
 - Error codes: `unauthorized` (was `unauthenticated`); new `step_up_required`, `410 expired`, `428 confirm_required`, `approve_disabled_in_context` (was `forbidden_context`), `not_pending`, `invalid`, `config_error`.
-- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); any non-200 profiles read → `503 auth_unavailable` (§5).
+- R1 fixes (2026-12-12, Quinn's review): Approve re-reads the proposal under the commit lock (§4.9 step 8); test Approve needs a loopback `GITHUB_API_URL` (step 5); `http://localhost:8888` is an allowed origin only when `CONTEXT === "dev"` (§2.5); full red-flag code list (§4.8); `next` may be `/agents/?agent=<name>` (§1.2); password minimum 12 (§1.2); any non-200 profiles read → `503 auth_unavailable` (§5).
 - `contentHash` is `"sha256:<hex>"` over `{path, mode, content}` (SEC-PATH-04).
 - `/api/me` and `/api/health` bodies are narrower.
 - Blobs keys use the `${ctx}:` prefix (SEC-CTX-01); audit event names come from SEC-AUD-02.
@@ -48,9 +48,10 @@ Vite 8 multi-page app, vanilla JS ES modules, output `dist/`. Shared code in `sr
 | `mfa` | enrol TOTP (QR + secret) or verify | `mfa.listFactors`, `mfa.enroll({ factorType: "totp" })`, `mfa.challenge`, `mfa.verify`, `mfa.getAuthenticatorAssuranceLevel` | `next` (or `/agents/`) |
 
 - Client: `createClient(VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })` in `src/app/supabase.js`. Sessions persist in `localStorage` (supabase-js default).
-- **`next`** is honoured only if it exactly equals one of `/`, `/agents/`, `/how-it-works/`, `/resources/`, `/guide/`. Anything else becomes `/`. `redirectTo`/`emailRedirectTo` are always `location.origin` plus a fixed path, never built from a parameter.
-- Sign-in failure text: "Email or password is incorrect." Sign-up and reset text: "If that address can be used, we've sent an email." (no account enumeration). `error`/`error_description` from a redirect are shown with `textContent`, ≤ 200 chars.
+- **`next`** is honoured only if it exactly equals one of `/`, `/agents/`, `/how-it-works/`, `/resources/`, `/guide/`, **or** has the form `/agents/?agent=<name>` where `<name>` matches `^[a-z0-9]+(-[a-z0-9]+)*$` and nothing else follows (no other query parameter, no `#`, no extra path; orchestrator decision 2026-12-12, SEC-AUTH-11). Check the whole string with one anchored pattern, `^/agents/\?agent=[a-z0-9]+(-[a-z0-9]+)*$`; don't parse and rebuild it. Anything else becomes `/`. `redirectTo`/`emailRedirectTo` are always `location.origin` plus a fixed path, never built from a parameter.
+- Sign-in failure text, used verbatim by the front end for every sign-in failure: "Email or password is incorrect." Sign-up and reset text: "If that address can be used, we've sent an email." (no account enumeration). `error`/`error_description` from a redirect are shown with `textContent`, ≤ 200 chars.
 - Redirect URLs the owner allows in Supabase: exactly `https://<site>/auth/?mode=callback` and `https://<site>/auth/?mode=reset`, plus `http://localhost:8888/**` for dev (D6, SEC-AUTH-12).
+- Other dashboard settings this contract relies on (SEC-AUTH-12, owner-only, docs/11): **minimum password length 12** (SEC-D4 / D11); leaked-password protection off (Pro only, D11); email confirmation on; MFA TOTP on; anonymous sign-ins off. The browser may hint the minimum (`minlength="12"`), but Supabase enforces it.
 
 ### 1.3 `src/app/api.js` (browser → Functions)
 `api(path, { method = "GET", body, signal })`:
