@@ -15,7 +15,7 @@ import { HttpError } from "./_lib/auth.mts";
 import { AGENT_NAME_RE, consoleGate, deadlineSignal, errorResponse, readJson, requestIdOf, sseEvent, SSE_HEADERS } from "./_lib/http.mts";
 import { modelIdFor } from "./_lib/models.mts";
 import { addUsage, anthropicConfig, streamMessage, systemBlocks, UpstreamError, type ContentBlock, type MessageParam } from "./_lib/anthropic.mts";
-import { runTool, TOOL_DEFS, TOOL_NAMES } from "./_lib/tools.mts";
+import { runTool, TOOL_DEFS, TOOL_NAMES, toolErrorCode } from "./_lib/tools.mts";
 import { tryAudit } from "./_lib/audit.mts";
 
 const ROUTE = "/api/agents/:name/chat";
@@ -136,7 +136,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
           for (const call of calls) { // sequential: proposals must not race each other
             const name = String(call.name);
             const outcome = await runTool(name, call.input, { agent: agentDef.name, actor, requestId, source: "chat", jobId: null, signal });
-            send("tool_use", { name: (TOOL_NAMES as readonly string[]).includes(name) ? name : "unknown_tool", summary: outcome.summary, ok: outcome.ok });
+            send("tool_use", { name: (TOOL_NAMES as readonly string[]).includes(name) ? name : "unknown_tool", summary: outcome.summary, ok: outcome.ok, ...(outcome.ok ? {} : { error: toolErrorCode(outcome) }) });
             if (outcome.proposal) send("proposal", outcome.proposal);
             results.push({ type: "tool_result", tool_use_id: call.id, content: outcome.content, ...(outcome.ok ? {} : { is_error: true }) });
           }

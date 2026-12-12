@@ -256,6 +256,20 @@ describe("POST /api/jobs/:id/step", () => {
     expect(W.anth.state.requests).toHaveLength(1);
   });
 
+  it("a failed tool call's tool_use event carries `error: <code>` only (D3 #4); a successful one has none", async () => {
+    const id = await newJob();
+    W.anth.script({ propose: { files: [{ path: "docs/guide.md", content: "x\n" }], message: "Approved-by: me", rationale: "r" } });
+    const body = await (await step(id, { expectStep: 0 })).json();
+    expect(body.events[0]).toMatchObject({ type: "tool_use", tool: "propose_changes", ok: false, error: "invalid_message" });
+    expect(Object.keys(body.events[0]).sort()).toEqual(["at", "error", "ok", "seq", "text", "tool", "type"]);
+    const view = await (await read(id)).json();
+    expect(view.events[0].error).toBe("invalid_message");
+    const id2 = await newJob();
+    W.anth.script({ blocks: [{ type: "tool_use", name: "read_repo_file", input: { path: "docs/guide.md" } }] });
+    const ok = await (await step(id2, { expectStep: 0 })).json();
+    expect(ok.events[0]).not.toHaveProperty("error");
+  });
+
   it("cancel without a Claude call", async () => {
     const id = await newJob();
     const body = await (await step(id, { expectStep: 0, cancel: true })).json();

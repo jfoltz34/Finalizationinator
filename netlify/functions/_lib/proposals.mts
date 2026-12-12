@@ -139,7 +139,7 @@ export const TOKEN_BUDGET = 160_000;
 export const MAX_EVENTS = 200;
 
 export type JobStatus = "queued" | "running" | "waiting_approval" | "done" | "failed" | "cancelled";
-export interface JobEvent { seq: number; type: "text" | "tool_use" | "proposal" | "error" | "budget"; at: string; text?: string; tool?: string; ok?: boolean; proposalId?: string }
+export interface JobEvent { seq: number; type: "text" | "tool_use" | "proposal" | "error" | "budget"; at: string; text?: string; tool?: string; ok?: boolean; error?: string; proposalId?: string }
 export interface Job {
   id: string; agent: string; model: string; task: string; status: JobStatus;
   step: number; maxSteps: number; tokenBudget: number; tokensUsed: number;

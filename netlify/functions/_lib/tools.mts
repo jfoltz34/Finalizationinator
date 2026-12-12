@@ -91,6 +91,17 @@ export function canonicalPath(p: unknown): string | null {
 }
 
 const err = (...codes: string[]) => JSON.stringify({ ok: false, errors: [...new Set(codes)] });
+
+/** D3 #4: the first error code of a failed tool call, for the UI's `tool_use` event (`error`). A code only
+ *  (`^[a-z_]{1,40}$`), never a message, body or path; "internal" if the content carries none. */
+export function toolErrorCode(outcome: ToolOutcome): string | undefined {
+  if (outcome.ok) return undefined;
+  try {
+    const first = (JSON.parse(outcome.content) as { errors?: unknown }).errors;
+    const c = Array.isArray(first) ? first[0] : undefined;
+    return typeof c === "string" && /^[a-z_]{1,40}$/.test(c) ? c : "internal";
+  } catch { return "internal"; }
+}
 const logTool = (evt: string, data: Record<string, unknown>) => console.log(JSON.stringify({ level: "info", evt, ...data }));
 
 /** Keeps a file from closing its own data block early (SEC-AI-02 is advisory, but cheap to keep intact). */

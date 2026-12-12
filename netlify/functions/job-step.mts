@@ -16,7 +16,7 @@ import { HttpError } from "./_lib/auth.mts";
 import { consoleGate, deadlineSignal, errorResponse, json, readJson, requestIdOf } from "./_lib/http.mts";
 import { modelIdFor } from "./_lib/models.mts";
 import { anthropicConfig, streamMessage, systemBlocks, UpstreamError, type ContentBlock, type MessageParam } from "./_lib/anthropic.mts";
-import { runTool, TOOL_DEFS, TOOL_NAMES } from "./_lib/tools.mts";
+import { runTool, TOOL_DEFS, TOOL_NAMES, toolErrorCode } from "./_lib/tools.mts";
 import { acquireJobLock, casJob, JOB_ID_RE, loadJob, MAX_EVENTS, releaseJobLock, TERMINAL, type Job, type JobEvent } from "./_lib/proposals.mts";
 import { tryAudit } from "./_lib/audit.mts";
 
@@ -115,7 +115,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
         for (const call of calls) {
           const name = String(call.name);
           const outcome = await runTool(name, call.input, { agent: agent.name, actor: caller.actor, requestId, source: "job", jobId, signal, route: ROUTE });
-          push({ type: "tool_use", tool: (TOOL_NAMES as readonly string[]).includes(name) ? name : "unknown_tool", text: outcome.summary, ok: outcome.ok });
+          push({ type: "tool_use", tool: (TOOL_NAMES as readonly string[]).includes(name) ? name : "unknown_tool", text: outcome.summary, ok: outcome.ok, ...(outcome.ok ? {} : { error: toolErrorCode(outcome) }) });
           if (outcome.proposal) {
             job.proposalId = outcome.proposal.proposalId;
             job.status = "waiting_approval";

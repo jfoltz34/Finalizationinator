@@ -225,7 +225,7 @@ describe("POST /api/agents/:name/chat: stream", () => {
 
   it("a propose_changes call to a denied path is reported, never stored as a proposal", async () => {
     const events = await readSse(await chat("qa-engineer", { messages: [{ role: "user", content: "PROPOSE_DENIED" }] }));
-    expect(events.find((e) => e.event === "tool_use").data).toEqual({ name: "propose_changes", summary: "1 file", ok: false });
+    expect(events.find((e) => e.event === "tool_use").data).toEqual({ name: "propose_changes", summary: "1 file", ok: false, error: "path_not_allowed" }); // D3 #4: a code only
     expect(events.some((e) => e.event === "proposal")).toBe(false);
   });
 

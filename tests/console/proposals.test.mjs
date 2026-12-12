@@ -107,6 +107,22 @@ describe("propose_changes (SEC-AI-03/04, SEC-PATH-01..03, ABUSE-22/33/34)", () =
   });
 });
 
+describe("toolErrorCode (D3 #4)", () => {
+  it("returns the first code of a failed outcome, never text; undefined on success", () => {
+    expect(tools.toolErrorCode({ ok: true, content: "x", summary: "s" })).toBeUndefined();
+    expect(tools.toolErrorCode({ ok: false, content: JSON.stringify({ ok: false, errors: ["too_large", "x"] }), summary: "s" })).toBe("too_large");
+    expect(tools.toolErrorCode({ ok: false, content: JSON.stringify({ ok: false, errors: ["Bad thing: /etc/passwd"] }), summary: "s" })).toBe("internal");
+    expect(tools.toolErrorCode({ ok: false, content: "not json", summary: "s" })).toBe("internal");
+  });
+  it.each([
+    [{ path: "../x", content: "a" }, "invalid_path"], [{ path: "netlify.toml", content: "a" }, "path_not_allowed"], [{ path: "docs/guide.md", content: "# Guide\n\nLine one.\nLine two.\n" }, null],
+  ])("propose %j → %s", async (file, code) => {
+    const out = await tools.runTool("propose_changes", { files: [file], message: "Update the guide", rationale: "r" },
+      { agent: "qa-engineer", actor: { userId: ADMIN_ID, role: "super_admin", aal: "aal2" }, requestId: "r", source: "chat", jobId: null, signal: AbortSignal.timeout(5000) });
+    if (code) expect(tools.toolErrorCode(out)).toBe(code);
+  });
+});
+
 describe("read_repo_file (SEC-PATH-05)", () => {
   const read = (path) => tools.runTool("read_repo_file", { path }, tctx());
   it("wraps the file in a data block", async () => {
