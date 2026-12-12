@@ -10,7 +10,13 @@ description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up
 - `createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: 'pkce' } })`. Never the secret or `service_role` key; never a key value in the repo.
 - PKCE: the code verifier is stored locally when a flow starts, so the code exchange must happen **in the same browser** that started it. The `?code=` is valid **5 minutes** and **once** ([PKCE flow](https://supabase.com/docs/guides/auth/sessions/pkce-flow)).
 - Exchange each code exactly once: either let `detectSessionInUrl` (default on) do it, or set it to `false` on `/auth/` and call `exchangeCodeForSession(code)` yourself. Doing both fails the second call **[verify against supabase-js 2.120.0]**.
-- Tokens live in localStorage: no `innerHTML` with untrusted data, no third-party scripts, strict CSP (`connect-src 'self' <Supabase origin>`).
+- Right after the exchange, `history.replaceState(null, '', location.pathname + '?mode=' + mode)` so the `code` never stays in the URL, history or `Referer` (docs/07 SEC-AUTH-11).
+- Tokens live in localStorage, so: build the DOM with `createElement` + `textContent` only, never `innerHTML`/`outerHTML`/`insertAdjacentHTML`. The CSP sets `require-trusted-types-for 'script'`, so an HTML sink throws in Chromium. No third-party scripts; `connect-src 'self' <Supabase origin>`.
+
+## Redirects and `next`
+- `redirectTo` / `emailRedirectTo` = `location.origin` + a fixed path (`/auth/?mode=callback`, `/auth/?mode=reset`); never built from a parameter.
+- `next` is honoured only if it **exactly equals** one of `/`, `/agents/`, `/how-it-works/`, `/resources/`, `/guide/`; anything else (`https://evil.example`, `//evil.example`, `/\evil.example`) becomes `/` ([docs/13](../../../docs/13-app-contract.md), docs/07 ABUSE-16).
+- A redirect's `error`/`error_description` is shown with `textContent`, ≤ 200 chars.
 
 ## Flows on `/auth/?mode=…`
 | mode | Call | Notes |
@@ -21,10 +27,15 @@ description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up
 | `reset` | after the code exchange: `updateUser({ password })` | Then sign the user in normally |
 | `callback` | `signInWithOAuth({ provider: 'google', options: { redirectTo: <origin>/auth/?mode=callback } })` starts it; the callback exchanges the code | Google is a top-level navigation, never a popup or iframe |
 | `mfa` | enrol: `mfa.enroll({ factorType: 'totp' })` → show `totp.qr_code` and `totp.secret`; verify: `mfa.challenge({ factorId })` → `mfa.verify({ factorId, challengeId, code })` | Verifying promotes the session to `aal2` and signs out other sessions ([mfa.enroll](https://supabase.com/docs/reference/javascript/auth-mfa-enroll)) |
-| — | `signOut()` | Clear in-memory state; the SW never cached `/api/**` |
+| — | `signOut()` | Clear `sessionStorage` and in-memory state, go to `/`; the SW never cached `/api/**` |
 
 - Every `redirectTo` / `emailRedirectTo` must be on the project's Redirect URLs list, else Supabase falls back to the Site URL ([Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [Passwords](https://supabase.com/docs/guides/auth/passwords)). The owner sets these in the dashboard; we document them.
 - MFA is enforced from day one for console use: a super_admin without a verified factor is sent to enrol.
+
+## Step-up at Approve (every Approve)
+- The Approve dialog asks for a fresh TOTP code: `mfa.challenge({ factorId })` → `mfa.verify({ factorId, challengeId, code })`, then sends Approve with the **refreshed** session's access token. The server requires a `totp` `amr` entry ≤ 600 s old (403 `step_up_required` otherwise; skill `supabase-token-verification`).
+- On `step_up_required`, keep the dialog open and ask again; never retry silently. Code field: labelled, `autocomplete="one-time-code"`, `inputmode="numeric"`, focus moved into the dialog and returned on close.
+- Whether verify inside an aal2 session refreshes the `amr` timestamp is **[verify]** (docs/13 §4.9).
 
 ## Errors: no account enumeration
 - Sign-in failure: "Email or password is incorrect." Sign-up, forgot: one neutral "If that address can be used, we've sent an email." Never echo Supabase's raw error text.
@@ -36,4 +47,4 @@ description: 'Build the browser sign-in flows with supabase-js and PKCE: sign up
 - QR code has a text alternative: the secret shown as copyable text.
 
 ## Calling Functions
-- `src/app/api.js` adds `Authorization: Bearer <session.access_token>` (from `getSession()`), `Content-Type: application/json` on POSTs. 401 → `/auth/?mode=signin`; 403 → "You don't have access to this." Page guards are UX only.
+- `src/app/api.js` adds `Authorization: Bearer <session.access_token>` (from `getSession()`), `Content-Type: application/json` on POSTs. 401 → `refreshSession()` once and retry once, then `/auth/?mode=signin&next=<page>`; 403 `mfa_required` → `/auth/?mode=mfa&next=<page>`; 403 `step_up_required` → back to the caller (Approve dialog); other 403 → "You're not allowed to do this." Page guards are UX only.

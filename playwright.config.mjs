@@ -11,10 +11,11 @@ const appCommand = process.env.PW_APP_COMMAND || "npm run start:e2e";
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: "tests/artifacts/test-results",
-  fullyParallel: true,
+  // The three mocks are shared, stateful processes, so tests run one at a time (unique data per test, reset where scripted).
+  fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  workers: 1,
   reporter: process.env.CI ? [["list"], ["html", { outputFolder: "tests/artifacts/playwright-report", open: "never" }]] : "list",
   use: { baseURL: "http://localhost:8888", trace: process.env.CI ? "on-first-retry" : "off" },
   webServer: [

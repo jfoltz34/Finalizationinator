@@ -17,7 +17,8 @@
     "test:e2e": "playwright test --trace off",
     "test:mocks": "node --test tests/mocks/smoke.mjs",
     "start:e2e": "npm run build && node scripts/dev-local.mjs",
-    "scan:dist": "node scripts/scan-dist.mjs"
+    "scan:dist": "node scripts/scan-dist.mjs",
+    "test:scripts": "node --test scripts/scan-dist.test.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.13",

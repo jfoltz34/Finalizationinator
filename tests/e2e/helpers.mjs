@@ -1,0 +1,53 @@
+// Shared helpers for the E2E specs (not a spec file). Mocks: Supabase 54321, Anthropic 54322, GitHub 54323.
+import { expect } from "@playwright/test";
+import { totp } from "../mocks/tokens.mjs";
+import { mintToken, resetMocks } from "../setup/mint.mjs";
+
+export { totp, mintToken, resetMocks };
+export const SB = "http://127.0.0.1:54321";
+export const ANTH = "http://127.0.0.1:54322";
+export const GH = "http://127.0.0.1:54323";
+export const ORIGIN = "http://localhost:8888";
+export const PASSWORD = "Test-Password-1!";
+export const ADMIN_ID = "00000000-0000-4000-8000-0000000000b1";
+export const USER_ID = "00000000-0000-4000-8000-0000000000a1";
+export const PAGES = [["home", "/"], ["auth", "/auth/?mode=signin"], ["how-it-works", "/how-it-works/"], ["resources", "/resources/"]];
+export const NAV_LINKS = [["Home", "/"], ["Agents", "/agents/"], ["How it works", "/how-it-works/"], ["Resources", "/resources/"], ["Guide", "/guide/"]];
+
+/** Console specs are written to docs/13 but need the C1/C2 build. D1 enables them with E2E_CONSOLE=1. */
+export const consoleTest = (base) => (process.env.E2E_CONSOLE ? base : base.fixme);
+
+export const json = (r) => r.json();
+export const getJson = async (url) => (await fetch(url)).json();
+export const postJson = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+export const uniqueEmail = (tag = "e2e") => `${tag}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@test.local`;
+
+/** Password sign-in through the real form. Leaves the page on whatever the app routes to. */
+export async function signInUi(page, email, password = PASSWORD, next = "") {
+  await page.goto(`/auth/?mode=signin${next}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+/** Complete the MFA verify form for the enrolled admin using the test-only secret. */
+export async function verifyTotpUi(page, secret) {
+  await page.getByLabel("6-digit code").fill(totp(secret));
+  await page.getByRole("button", { name: "Verify" }).click();
+}
+
+/** The access token the browser holds (supabase-js default storage key `sb-<ref>-auth-token`). */
+export async function browserToken(page) {
+  return page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("sb-") && x.endsWith("-auth-token"));
+    return k ? JSON.parse(localStorage.getItem(k)).access_token : null;
+  });
+}
+
+export const authHeaders = (token, extra = {}) => ({ Authorization: `Bearer ${token}`, Accept: "application/json", ...extra });
+export const postHeaders = (token, extra = {}) => ({ ...authHeaders(token), "Content-Type": "application/json", Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", ...extra });
+
+export async function noHorizontalScroll(page) {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over, "horizontal overflow in px").toBeLessThanOrEqual(0);
+}

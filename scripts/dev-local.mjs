@@ -35,6 +35,10 @@ if (process.env.CONTEXT === 'production') {
   process.exit(1);
 }
 if (process.env.ENV_FILE) process.loadEnvFile(resolve(process.env.ENV_FILE)); // does not override set vars
+if (process.env.CONTEXT === 'production') { // checked again: ENV_FILE may have set it
+  console.error('[dev-local] refusing to run with CONTEXT=production');
+  process.exit(1);
+}
 process.env.CONTEXT ||= 'dev';
 if (!existsSync(join(dist, 'index.html'))) {
   console.error('[dev-local] dist/ is empty. Run `npm run build` first.');

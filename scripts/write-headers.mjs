@@ -10,11 +10,22 @@ import { loadEnv } from 'vite';
 const root = resolve(import.meta.dirname, '..');
 const dist = resolve(root, 'dist');
 
-export function supabaseOrigin(value) {
+export const PINNED_SUPABASE_ORIGIN = 'https://hifazyjrnbhkchlrzyqq.supabase.co'; // project URL, not secret (B-3)
+
+// docs/07 SEC-ENV-04: in production the origin must be exactly the pinned https project origin.
+// Elsewhere https, or http only for loopback mocks.
+export function supabaseOrigin(value, context = process.env.CONTEXT) {
   if (!value) throw new Error('VITE_SUPABASE_URL is not set (set it in the Netlify env vars or .env.local)');
   let u;
   try { u = new URL(value); } catch { throw new Error('VITE_SUPABASE_URL is not a valid URL'); }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('VITE_SUPABASE_URL must be http(s)');
+  if (u.username || u.password || (u.pathname && u.pathname !== '/') || u.search || u.hash) {
+    throw new Error('VITE_SUPABASE_URL must be an origin only (no credentials, path, query or fragment)');
+  }
+  if (context === 'production') {
+    if (u.origin !== PINNED_SUPABASE_ORIGIN) throw new Error('in production VITE_SUPABASE_URL must be the pinned Supabase project origin');
+    return u.origin;
+  }
   if (u.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(u.hostname)) {
     throw new Error('VITE_SUPABASE_URL may use http only for localhost mocks');
   }
@@ -44,7 +55,7 @@ export function buildCsp(origin) {
 export const OTHER_HEADERS = [
   ['X-Content-Type-Options', 'nosniff'],
   ['Referrer-Policy', 'same-origin'],
-  ['Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()'],
+  ['Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()'],
   ['Cross-Origin-Opener-Policy', 'same-origin'],
   ['Strict-Transport-Security', 'max-age=63072000; includeSubDomains'],
 ];

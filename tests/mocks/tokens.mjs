@@ -6,6 +6,8 @@ import crypto from "node:crypto";
 export const TEST_PASSWORD = "Test-Password-1!"; // dummy, test-only
 export const TEST_HS256_SECRET = "test-only-hs256-secret-not-a-real-key"; // dummy, test-only
 export const TEST_TOTP_SECRET = "JBSWY3DPEHPK3PXP"; // base32, test-only (admin@test.local)
+export const OCT_KID = "oct-test-kid";
+export const OCT_SECRET = "test-only-oct-secret-not-a-real-key"; // dummy; planted in the JWKS by jwks-mode `oct`
 export const TEST_USERS = {
   user: { id: "00000000-0000-4000-8000-0000000000a1", email: "user@test.local", role: "user" },
   admin: { id: "00000000-0000-4000-8000-0000000000b1", email: "admin@test.local", role: "super_admin", factorId: "00000000-0000-4000-8000-0000000000f1" },
@@ -21,8 +23,8 @@ export function createKeys(kid = `test-kid-${crypto.randomBytes(4).toString("hex
 }
 
 /** Sign `claims` as a compact JWS. alg: ES256 (default) | HS256 | none. */
-export function signJwt(claims, { alg = "ES256", keys, kid, secret = TEST_HS256_SECRET } = {}) {
-  const header = { alg, typ: "JWT", ...(alg === "none" ? {} : { kid: kid ?? keys?.kid }) };
+export function signJwt(claims, { alg = "ES256", keys, kid, secret = TEST_HS256_SECRET, header: extra = {} } = {}) {
+  const header = { alg, typ: "JWT", ...(alg === "none" ? {} : { kid: kid ?? keys?.kid }), ...extra };
   const signingInput = `${b64uJson(header)}.${b64uJson(claims)}`;
   if (alg === "none") return `${signingInput}.`;
   if (alg === "HS256") return `${signingInput}.${b64u(crypto.createHmac("sha256", secret).update(signingInput).digest())}`;
@@ -67,7 +69,7 @@ export function buildClaims({ issuer, user = "user", aal = "aal1", ttl = 3600, i
   };
 }
 
-/** Mint a token of a given kind. kind: valid|expired|wrong-iss|wrong-aud|none|hs256|tampered|unknown-kid */
+/** Mint a token of a given kind. kind: valid|expired|wrong-iss|wrong-aud|none|hs256|hs256-oct|jku|tampered|unknown-kid */
 export function mintToken({ kind = "valid", keys, issuer, ...opts } = {}) {
   const base = { issuer, ...opts };
   switch (kind) {
@@ -77,6 +79,11 @@ export function mintToken({ kind = "valid", keys, issuer, ...opts } = {}) {
     case "wrong-aud": return signJwt(buildClaims({ ...base, aud: "not-authenticated" }), { keys });
     case "none": return signJwt(buildClaims(base), { alg: "none" });
     case "hs256": return signJwt(buildClaims(base), { alg: "HS256", kid: keys?.kid });
+    case "hs256-oct": return signJwt(buildClaims(base), { alg: "HS256", kid: OCT_KID, secret: OCT_SECRET }); // ABUSE-04: HS256 token naming the planted oct key
+    case "jku": { // ABUSE-05: valid ES256 token from an attacker key, header points at an attacker JWKS URL (the mock counts fetches)
+      const attacker = createKeys("attacker-kid");
+      return signJwt(buildClaims(base), { keys: attacker, header: { jku: opts.jku ?? "http://127.0.0.1:54321/__test/attacker-jwks", jwk: attacker.jwk } });
+    }
     case "unknown-kid": return signJwt(buildClaims(base), { keys, kid: "no-such-kid" });
     case "tampered": { // valid token whose payload was swapped (role-ish claims) after signing
       const [h, p, s] = signJwt(buildClaims(base), { keys }).split(".");

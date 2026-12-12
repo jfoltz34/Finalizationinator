@@ -7,9 +7,10 @@
 //        /factors/:id/verify (TOTP, issues an aal2 token), DELETE /factors/:id
 // REST:  /rest/v1/profiles  (SELECT: caller's own row only; POST/PATCH/DELETE: 401 anon / 403 authenticated)
 // Test control (test-only, never in production): /__health, /__test/mint, /__test/state, /__test/reset,
-//        /__test/set-role, /__test/confirm, /__test/jwks-mode, /__test/force
+//        /__test/set-role, /__test/confirm, /__test/jwks-mode (asymmetric|empty|error|oct), /__test/force,
+//        /__test/last-recover, /__test/attacker-jwks + /__test/attacker-fetches (ABUSE-05 canary)
 import crypto from "node:crypto";
-import { createKeys, mintToken, decodeJwt, buildClaims, signJwt, verifyJwt, totp, base32Encode, TEST_USERS, TEST_PASSWORD, TEST_TOTP_SECRET } from "./tokens.mjs";
+import { createKeys, mintToken, decodeJwt, OCT_KID, OCT_SECRET, buildClaims, signJwt, verifyJwt, totp, base32Encode, TEST_USERS, TEST_PASSWORD, TEST_TOTP_SECRET } from "./tokens.mjs";
 import { readBody, sendJson, listen, isMain } from "./http-util.mjs";
 
 export const SUPABASE_MOCK_PORT = 54321;
@@ -34,6 +35,7 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     state.codes = new Map(); // pkce auth code -> { userId, challenge, method, aal }
     state.requests = [];
     state.jwksMode = "asymmetric"; // asymmetric | empty | error
+    state.attackerFetches = 0;
     state.forced = []; // [{ prefix, status, body, times }]
     for (const [name, u] of Object.entries(TEST_USERS)) {
       state.users.set(u.id, { id: u.id, email: u.email, password: TEST_PASSWORD, confirmed: true, provider: "email", created_at: new Date().toISOString() });
@@ -105,6 +107,9 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
       const u = userByEmail(json?.email); if (!u) return sendJson(res, 404, { error: "no such user" });
       u.confirmed = true; return sendJson(res, 200, { ok: true });
     }
+    if (p === "/__test/attacker-jwks") { state.attackerFetches = (state.attackerFetches ?? 0) + 1; return sendJson(res, 200, { keys: [] }); } // must never be requested (ABUSE-05)
+    if (p === "/__test/attacker-fetches") return sendJson(res, 200, { count: state.attackerFetches ?? 0 });
+    if (p === "/__test/last-recover") return sendJson(res, 200, state.lastRecover ?? null);
     if (p === "/__test/jwks-mode" && req.method === "POST") { state.jwksMode = json?.mode ?? "asymmetric"; return sendJson(res, 200, { mode: state.jwksMode }); }
     if (p === "/__test/force" && req.method === "POST") { state.forced.push({ prefix: json.prefix, status: json.status ?? 500, body: json.body ?? { msg: "forced" }, times: json.times ?? 1 }); return sendJson(res, 200, { ok: true }); }
 
@@ -114,7 +119,9 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     // ---- GoTrue ----
     if (p === "/auth/v1/.well-known/jwks.json") {
       if (state.jwksMode === "error") return sendJson(res, 500, { msg: "jwks unavailable" });
-      return sendJson(res, 200, { keys: state.jwksMode === "empty" ? [] : [keys.jwk] }, { "cache-control": "public, max-age=600" });
+      // oct: a symmetric key is planted next to the real one (ABUSE-04); verifiers must ignore it.
+      const list = state.jwksMode === "empty" ? [] : state.jwksMode === "oct" ? [keys.jwk, { kty: "oct", kid: OCT_KID, alg: "HS256", use: "sig", k: Buffer.from(OCT_SECRET).toString("base64url") }] : [keys.jwk];
+      return sendJson(res, 200, { keys: list }, { "cache-control": "public, max-age=600" });
     }
     if (!p.startsWith("/auth/v1/") && !p.startsWith("/rest/v1/")) return sendJson(res, 404, { message: "Not Found" });
     if (invalid) return authError(res, 400, "bad_json", "Could not parse request body as JSON");
@@ -191,7 +198,15 @@ export async function startSupabaseMock({ port = Number(process.env.SUPABASE_MOC
     }
 
     if (p === "/auth/v1/recover" && req.method === "POST") { // always 200: no account enumeration
-      state.lastRecover = { email: json?.email, redirect_to: url.searchParams.get("redirect_to") };
+      // Stand-in for the emailed link: when the caller sent a PKCE challenge and the user exists, remember a one-time
+      // code bound to it. Tests read it from /__test/last-recover and open `${redirect_to}&code=<code>`.
+      const u = userByEmail(json?.email);
+      state.lastRecover = { email: json?.email, redirect_to: url.searchParams.get("redirect_to"), code: null };
+      if (u && json?.code_challenge) {
+        const code = crypto.randomUUID();
+        state.codes.set(code, { userId: u.id, challenge: json.code_challenge, method: String(json.code_challenge_method ?? "s256").toLowerCase() });
+        state.lastRecover.code = code;
+      }
       return sendJson(res, 200, {});
     }
 

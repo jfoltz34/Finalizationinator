@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { loadEnv } from 'vite';
+import { supabaseOrigin } from './write-headers.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const dist = join(root, 'dist');
@@ -36,6 +37,23 @@ function* walk(dir) {
   }
 }
 
+// The two public values are exempt from the scan, so they are validated BEFORE they are trusted:
+// a secret put in the wrong variable must not be whitelisted.
+export function validatePublicValues(env, context = env.CONTEXT) {
+  const problems = [];
+  for (const name of ['VITE_SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_PUBLISHABLE_KEY']) {
+    const v = env[name];
+    if (v === undefined || v === '') continue;
+    if (!/^sb_publishable_[A-Za-z0-9_-]{4,}$/.test(v)) problems.push(`${name} is not a publishable key (must start with sb_publishable_; no secret keys or legacy JWT keys)`);
+  }
+  for (const name of ['VITE_SUPABASE_URL', 'SUPABASE_URL']) {
+    const v = env[name];
+    if (v === undefined || v === '') continue;
+    try { supabaseOrigin(v, context); } catch (e) { problems.push(`${name} invalid: ${e.message.replace(/^VITE_SUPABASE_URL/, name)}`); }
+  }
+  return problems;
+}
+
 export function scan(files, env, allowed = []) {
   const problems = [];
   const secretValues = Object.entries(env)
@@ -60,6 +78,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!existsSync(dist)) { console.error('[scan-dist] dist/ not found. Run `npm run build` first.'); process.exit(1); }
   const mode = process.env.VITE_MODE || 'production';
   const env = { ...loadEnv(mode, root, ''), ...process.env };
+  const bad = validatePublicValues(env);
+  if (bad.length) { console.error(`[scan-dist] FAILED:\n  ${bad.join('\n  ')}`); process.exit(1); }
   const allowed = [env.VITE_SUPABASE_PUBLISHABLE_KEY, env.VITE_SUPABASE_URL].filter((v) => v && v.length >= 8);
   const files = [];
   for (const p of walk(dist)) files.push([relative(dist, p), readFileSync(p, 'latin1')]);
